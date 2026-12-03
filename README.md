@@ -28,7 +28,7 @@ Download your platform's archive from [Releases](https://github.com/dunkbing/pxl
 
 ```sh
 # macos-arm64, macos-x64, linux-x64 or linux-arm64
-v=v0.2.0 p=macos-arm64
+v=v0.2.1 p=macos-arm64
 curl -fL "https://github.com/dunkbing/pxl/releases/download/$v/pxl-$v-$p.tar.gz" | tar -xz
 sudo mv pxl /usr/local/bin/
 pxl spec    # prints the drawing language
@@ -40,7 +40,7 @@ On macOS, if you downloaded with a browser and the binary is blocked, run
 
 ## Use with an agent
 
-**Claude Code** (MCP server + the `pixel-art` skill):
+**Claude Code**: the plugin is the whole setup. No separate install needed.
 
 ```text
 /plugin marketplace add dunkbing/pxl
@@ -48,6 +48,11 @@ On macOS, if you downloaded with a browser and the binary is blocked, run
 ```
 
 Then ask: *"Draw a 32x32 knight with a 4-frame idle in sprites/knight.aseprite and export a GIF."*
+
+The plugin gives Claude the MCP tools (working in your project folder), the `pixel-art` skill,
+and the `pxl` command in its shell. On first use it downloads the pxl release matching the
+plugin version (checksum-verified) into `~/.cache/pxl/`. To use your own build instead, set
+`PXL_BIN=/path/to/pxl`.
 
 **Any other MCP client** (Claude Desktop, Codex, Cursor...): a stdio server with command `pxl`
 and arguments `["mcp"]`, or `["mcp", "/path/to/sprites"]` if the client can't choose the folder it

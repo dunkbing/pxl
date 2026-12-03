@@ -147,6 +147,12 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
+          # the plugin's launcher (bin/pxl) downloads the release named in plugin.json
+          version=$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' .claude-plugin/plugin.json | head -n 1)
+          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "plugin.json says $version but the tag is $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
           mkdir -p release
           archive="pxl-$GITHUB_REF_NAME-$PLATFORM"
           if [[ "$RUNNER_OS" == Windows ]]; then
