@@ -27,15 +27,17 @@ all_frames :: proc(spr: ^doc.Sprite) -> []int {
 
 // Atlas for a horizontal sheet, in Aseprite's `--format json-array` shape,
 // so engines and importers that read Aseprite sheets read this too.
-sheet_json :: proc(spr: ^doc.Sprite, image_name: string) -> string {
+// Sizes are in the exported image's pixels: a sheet written at scale 4 has 4x rects.
+sheet_json :: proc(spr: ^doc.Sprite, image_name: string, scale := 1) -> string {
+	w, h := spr.w * scale, spr.h * scale
 	b := strings.builder_make()
 	strings.write_string(&b, "{ \"frames\": [\n")
 	for fr, i in spr.frames {
-		fmt.sbprintf(&b, "  {{ \"filename\": \"%d\", \"frame\": {{ \"x\": %d, \"y\": 0, \"w\": %d, \"h\": %d }, \"rotated\": false, \"trimmed\": false, ", i, i * spr.w, spr.w, spr.h)
+		fmt.sbprintf(&b, "  {{ \"filename\": \"%d\", \"frame\": {{ \"x\": %d, \"y\": 0, \"w\": %d, \"h\": %d }, \"rotated\": false, \"trimmed\": false, ", i, i * w, w, h)
 		fmt.sbprintf(&b, "\"spriteSourceSize\": {{ \"x\": 0, \"y\": 0, \"w\": %d, \"h\": %d }, \"sourceSize\": {{ \"w\": %d, \"h\": %d }, \"duration\": %d }%s\n",
-			spr.w, spr.h, spr.w, spr.h, fr.duration, "," if i + 1 < len(spr.frames) else "")
+			w, h, w, h, fr.duration, "," if i + 1 < len(spr.frames) else "")
 	}
-	fmt.sbprintf(&b, " ],\n \"meta\": {{ \"app\": \"pxl\", \"image\": %q, \"format\": \"RGBA8888\", \"size\": {{ \"w\": %d, \"h\": %d }, \"scale\": \"1\",\n  \"frameTags\": [", image_name, spr.w * len(spr.frames), spr.h)
+	fmt.sbprintf(&b, " ],\n \"meta\": {{ \"app\": \"pxl\", \"image\": %q, \"format\": \"RGBA8888\", \"size\": {{ \"w\": %d, \"h\": %d }, \"scale\": \"%d\",\n  \"frameTags\": [", image_name, w * len(spr.frames), h, scale)
 	DIRS := [doc.Tag_Dir]string{.Forward = "forward", .Reverse = "reverse", .Ping_Pong = "pingpong", .Ping_Pong_Reverse = "pingpong_reverse"}
 	for t, i in spr.tags {
 		fmt.sbprintf(&b, "%s\n   {{ \"name\": %q, \"from\": %d, \"to\": %d, \"direction\": %q }", "," if i > 0 else "", t.name, t.from, t.to, DIRS[t.dir])

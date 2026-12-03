@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:image/png"
 import vmem "core:mem/virtual"
 import "core:os"
+import "core:strings"
 import "core:testing"
 import "../ase"
 import "../doc"
@@ -77,4 +78,14 @@ grid_round_numbers :: proc(t: ^testing.T) {
 	got := grid(&spr, composite(&spr, 0))
 	want := "3x2\n  012\n0 1.c\n1 ..1\n1=#000000[1] c=#00e436[12]\n"
 	testing.expectf(t, got == want, "got:\n%s\nwant:\n%s", got, want)
+}
+
+@(test)
+sheet_json_is_in_exported_pixels :: proc(t: ^testing.T) {
+	spr := doc.new_sprite(32, 32, .Indexed)
+	for _ in 0 ..< 5 do append(&spr.frames, doc.Frame{duration = 100})
+	j := sheet_json(&spr, "s.png", 4)
+	testing.expect(t, strings.contains(j, `"frame": { "x": 128, "y": 0, "w": 128, "h": 128 }`), j)
+	testing.expect(t, strings.contains(j, `"size": { "w": 768, "h": 128 }, "scale": "4"`), j)
+	testing.expect(t, strings.contains(j, `"sourceSize": { "w": 128, "h": 128 }`), j)
 }

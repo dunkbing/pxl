@@ -230,3 +230,49 @@ bbox :: proc(m: Mask) -> (x, y, w, h: int, ok: bool) {
 	if x1 < 0 do return
 	return x0, y0, x1 - x0 + 1, y1 - y0 + 1, true
 }
+
+// Pixel-perfect cleanup of 1 px lines: drop the corner of every L-shaped double, so a
+// diagonal steps 1-1-1 instead of a 2 px staircase. A pixel goes when it has a horizontal
+// and a vertical neighbour whose shared diagonal is empty (an L, not the corner of a filled
+// area), and its remaining neighbours still touch each other without it.
+thin :: proc(m: Mask) {
+	for y in 0 ..< m.h do for x in 0 ..< m.w {
+		if !get(m, x, y) do continue
+		l_corner := false
+		for dy in ([2]int{-1, 1}) do for dx in ([2]int{-1, 1}) {
+			if get(m, x + dx, y) && get(m, x, y + dy) && !get(m, x + dx, y + dy) do l_corner = true
+		}
+		if l_corner && ring_connected(m, x, y) do m.bits[y * m.w + x] = false
+	}
+}
+
+// Whether the set 8-neighbours of (x, y) form one 8-connected group without (x, y).
+@(private)
+ring_connected :: proc(m: Mask, x, y: int) -> bool {
+	pts: [8][2]int
+	n := 0
+	for dy in -1 ..= 1 do for dx in -1 ..= 1 {
+		if (dx != 0 || dy != 0) && get(m, x + dx, y + dy) {
+			pts[n] = {dx, dy}
+			n += 1
+		}
+	}
+	if n == 0 do return false
+	seen: [8]bool
+	stack: [8]int
+	seen[0], stack[0] = true, 0
+	top, reached := 1, 1
+	for top > 0 {
+		top -= 1
+		a := pts[stack[top]]
+		for i in 0 ..< n {
+			b := pts[i]
+			if seen[i] || abs(a.x - b.x) > 1 || abs(a.y - b.y) > 1 do continue
+			seen[i] = true
+			stack[top] = i
+			top += 1
+			reached += 1
+		}
+	}
+	return reached == n
+}

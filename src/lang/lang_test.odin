@@ -90,7 +90,15 @@ errors_point_at_the_problem :: proc(t: ^testing.T) {
 		{"sprite 4 4\nfill circle 1", 2, 6, "circle is a shape"},
 		{"sprite 4 4\nframe 3", 2, 7, "next new one is 1"},
 		{"sprite 4 4\nlayer fx blend=multipy", 2, 16, "did you mean 'multiply'"},
-		{"sprite 4 4 pico8\ngrid 0 0\n  11\n  111\nend", 4, 3, "row 2 is 3 wide"},
+		{"sprite 4 4\nlet x = 2", 2, 5, "use 2+ characters"},
+		{"sprite 4 4\ndef leg hx\nfill rect(hx,0,1,1) 1", 2, 1, "def has no closing `end`"},
+		{"sprite 4 4 pico8\ndef dot xx\n  fill rect(xx,0,1,1) z\nend\ndot 1", 3, 23, "(in dot, called on line 5)"},
+		{"sprite 4 4 pico8\ndef dot xx\n  fill rect(xx,0,1,1) 1\nend\ndot", 5, 4, "dot needs 1 arguments (xx), got 0"},
+		{"sprite 4 4\ndef loop\n  loop\nend\nloop", 3, 3, "nest more than 32 deep"},
+		{"sprite 4 4 pico8\nfor fr in 0..2\n  fill rect(fr,0,1,1) z\nend", 3, 23, "(when fr = 0)"},
+		{"sprite 4 4\nfill rect(nope,0,1,1) 1", 2, 11, "argument 1 must be a number"},
+		{"sprite 4 4\nmove (1/0) 0", 2, 8, "division by zero"},
+		{"sprite 4 4\nfor xx in 0..2000000000\nend", 2, 1, "at most 4096 values"},
 		{"sprite 4 4 pico8\ngrid 0 0\n  1z\nend", 3, 4, "'z' is not a palette key"},
 		{"sprite 4 4\ngrid 0 0\n  11", 2, 1, "no closing `end`"},
 		{"sprite 4 4\nsprite 4 4", 2, 1, "already open"},
@@ -221,4 +229,70 @@ color a #40c040
 	cel = doc.get_cel(&spr, 0, 0)
 	testing.expect_value(t, cel.image.w, 2)
 	testing.expect_value(t, cel.image.h, 1)
+}
+
+@(test)
+reuse_remap_pad_thin :: proc(t: ^testing.T) {
+	arena: vmem.Arena
+	context.allocator = vmem.arena_allocator(&arena)
+	defer vmem.arena_destroy(&arena)
+
+	run_ok :: proc(t: ^testing.T, spr: ^doc.Sprite, src: string, loc := #caller_location) -> bool {
+		st := new_state(spr)
+		err := run(&st, src)
+		return testing.expectf(t, err == nil, "%v", err, loc = loc)
+	}
+
+	// def with a grid inside is a stamp; let and arithmetic place it; args can be keys
+	spr: doc.Sprite
+	src := `sprite 8 4 pico8
+let base = 3
+def foot xx yy col
+  grid xx yy
+    col
+    colcol
+  end
+end
+def dot xx col
+  fill rect(xx+1, base-3, 1, 1) col
+end
+foot 0 2 8
+foot (base*2) 2 9
+dot 1 c`
+	// grid rows are not substituted: 'col' rows stay literal, so use real keys instead
+	src, _ = strings.replace_all(src, "    col\n    colcol", "    8\n    88")
+	if run_ok(t, &spr, src) {
+		testing.expect_value(t, bare(&spr), "..c.....\n........\n8.....8.\n88....88\n")
+	}
+
+	// for makes frames; numbers in shape arguments take arithmetic
+	spr = {}
+	if run_ok(t, &spr, "sprite 6 1 pico8\nfor fr in 1..3\n  frame fr from (fr-1)\n  fill rect(fr*2-2, 0, 1, 1) 8\nend") {
+		testing.expect_value(t, len(spr.frames), 4)
+		testing.expect_value(t, bare(&spr, 3), "8.8.8.\n")
+	}
+
+	// copy remap=: stamp frame 0's near leg as the far leg, with darker keys, shifted left
+	spr = {}
+	if run_ok(t, &spr, "sprite 6 2 pico8\ngrid 3 0\n  7\n  77c\nend\ncopy all() -2 0 remap=7:5,c:3") {
+		testing.expect_value(t, bare(&spr), ".5.7..\n.5537c\n")
+	}
+
+	// grid pads short rows (mirror keeps its axis) and `clear` wipes the cel first
+	spr = {}
+	if run_ok(t, &spr, "sprite 6 3 pico8\nfill all() 1\ngrid 0 0 clear mirror\n  8\n  .88\n  8\nend") {
+		testing.expect_value(t, bare(&spr), "8....8\n.8888.\n8....8\n")
+	}
+
+	// outline(R, thin): the inner corner of a bend loses its L-shaped double at (4,5)
+	spr = {}
+	if run_ok(t, &spr, "sprite 9 8 pico8\nfill outline(line(1,3,5,4,6,9), thin) 1\nerase rect(0,0,9,2)") {
+		testing.expect_value(t, bare(&spr), ".........\n.........\n.11......\n1..111...\n.11...1..\n...1..1..\n....1.1..\n.....1.1.\n")
+	}
+
+	// thin drops the corner of an L, keeps filled corners
+	spr = {}
+	if run_ok(t, &spr, "sprite 5 4 pico8\nfill line(0,0,3,0,3,3,thin) 8\nfill rect(0,2,2,2) 9\nfill thin(color(9)) 9") {
+		testing.expect_value(t, bare(&spr), "888..\n...8.\n99.8.\n99.8.\n")
+	}
 }

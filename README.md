@@ -10,8 +10,8 @@ One binary: a command-line tool and an MCP server.
 
 - **Whole sprites, not single pixels.** One `eval` call draws a whole sprite. The 4-frame
   animated potion in `demos/` is a 52-line script, saved in about 11 ms.
-- **Cheap on tokens.** 4 tools: the whole tool list, language reference included, is about 4.7 KB
-  (roughly 1,200 tokens). The agent reads its work back as text, not images: a 32x32 frame is about
+- **Cheap on tokens.** 4 tools: the whole tool list, language reference included, is about 5.3 KB
+  (roughly 1,350 tokens). The agent reads its work back as text, not images: a 32x32 frame is about
   1.4 KB as a grid with rulers, about 1 KB with `bare`. It asks for a PNG only when it needs one.
 - **Mistakes cost nothing.** A script either applies completely or not at all. Errors give the
   line, the column and a suggestion (`unknown region 'haed' (did you mean 'head'?)`). Undo and
@@ -73,20 +73,24 @@ The server only touches files inside its folder (no paths outside it, no symlink
 | `export` | `.gif`, or `.png` (a sprite sheet plus a `.json` atlas when animated) |
 
 If someone edits the file in Aseprite meanwhile, pxl reloads it on the next call. The first save
-keeps the old file as `<file>.bak`. The craft skill is in [`skills/pixel-art`](skills/pixel-art).
+keeps the old file as `<file>.bak` (not when `new: true` rebuilds it from scratch). The craft skill is in [`skills/pixel-art`](skills/pixel-art).
 
 ## Command line
 
 ```text
-pxl eval <file.aseprite> [script|-] [--look] [--new]
-                                   run a script and save (nothing written on error;
-                                   --new starts over from a script that begins with sprite)
+pxl eval <file.aseprite> [script|-] [--new] [--quiet] [--look [look options]]
+                                   run a script and save (nothing written on error);
+                                   --new starts over from a script that begins with sprite
+                                   (no .bak); --quiet: a one-line OK; --look takes the
+                                   look options below
 pxl look <file.aseprite> [--frame N] [--layer NAME] [--bare] [--crop x,y,w,h]
                                    text grid; --crop prints a paste-ready grid block
-pxl info <file.aseprite>
-pxl png <file.aseprite> <out.png> [--frame N] [--scale N] [--strip | --onion]
-                                   --strip: all frames in a row; --onion: what moved
+pxl info <file.aseprite> [--bounds]   --bounds: each frame's opaque box
+pxl png <file.aseprite> <out.png> [--frame N] [--scale N] [--strip | --onion] [--bg RRGGBB]
+                                   --strip: all frames in a row; --onion: what moved;
+                                   --bg: preview on a background colour
 pxl export <file.aseprite> <out.gif|out.png> [--scale N]
+                                   the .json atlas of a sheet is in the scaled pixels
 pxl spec                                       the language reference
 pxl skill [topic]                              the pixel-art skill
 pxl mcp [folder]                               the MCP server
@@ -104,4 +108,6 @@ fill rim(body, top_left) & body d // lit edge
 fill outline(body) a
 ```
 
-More: `testdata/slime.pxl`, `demos/*.pxl`.
+`def NAME ARGS … end`, `let` and `for fr in 0..5 … end` keep multi-frame scripts short; `pxl spec`
+has the whole language. More: `testdata/slime.pxl`, `demos/*.pxl`, and the walk cycle in
+`pxl skill pxl-recipes`.

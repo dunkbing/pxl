@@ -65,7 +65,9 @@ angular shapes. No smear on anticipation or recovery.
 
 ## In pxl
 
-1. Rig: one layer per moving part (`layer legs`, `layer upper`, `layer arm`).
+1. Rig: one layer per moving part (`layer legs`, `layer upper`, `layer arm`). Far limbs go
+   below the body in a darker key, near limbs above it in a lighter one, so crossing limbs
+   stay two shapes. A worked 6-frame walk is in the pxl recipes.
 2. Draw the rest pose in frame 0; name the parts as regions.
 3. `frame 1 from 0 dur=...` then `layer X` + `move dx dy` or redraw only that part.
 4. Set frame durations, compare a `look` strip, then play the exported GIF. Tags document

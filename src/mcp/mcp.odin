@@ -18,7 +18,7 @@ import "../raster"
 import "../skill"
 import "../view"
 
-VERSION :: "0.2.1"
+VERSION :: "0.2.2"
 GRID_MAX :: 64 // eval/look reply with a text grid up to this size
 
 Snapshot :: struct {
@@ -290,7 +290,8 @@ eval :: proc(s: ^Session, code: string, args: json.Object, note: string) -> (str
 	}
 	s.regions = st.regions
 	s.layer, s.frame, s.exists = st.layer, st.frame, true
-	if msg := save(s); msg != "" do return text(msg), true
+	if fresh do s.backed_up = true // a rebuild from scratch leaves no .bak (undo still has the old sprite)
+	if msg := save(s);msg != "" do return text(msg), true
 
 	b := strings.builder_make(context.temp_allocator)
 	strings.write_string(&b, note)
@@ -406,7 +407,7 @@ export_file :: proc(spr: ^doc.Sprite, out: string, scale_arg: int) -> string {
 		if !view.write_png(out, rgba, w, h, scale) do return fmt.tprintf("%s: could not write PNG", out)
 		if len(spr.frames) > 1 {
 			json_path := strings.concatenate({strings.trim_suffix(out, ".png"), ".json"}, context.temp_allocator)
-			if werr := os.write_entire_file(json_path, view.sheet_json(spr, filepath.base(out))); werr != nil do return fmt.tprintf("%s: %v", json_path, werr)
+			if werr := os.write_entire_file(json_path, view.sheet_json(spr, filepath.base(out), scale)); werr != nil do return fmt.tprintf("%s: %v", json_path, werr)
 		}
 	case:
 		return "export to .png (image, or sheet + json) or .gif"

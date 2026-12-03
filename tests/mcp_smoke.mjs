@@ -100,6 +100,25 @@ r = await tool("export", { file: "blob.aseprite", out: "blob.gif", scale: 4 });
 assert.equal(r.error, false, r.text);
 assert.ok(existsSync(join(ws, "blob.gif")));
 
+// a rebuild with new: true leaves no .bak; a scaled sheet's atlas is in the sheet's pixels
+execFileSync(pxl, ["eval", join(ws, "walk.aseprite"), "-", "--new"], { input: "sprite 4 4 pico8\nfill rect(0,0,2,2) 8\n" });
+r = await tool("eval", { file: "walk.aseprite", code: "sprite 4 4 pico8\nfill rect(0,0,2,2) 9\nframe 1 from 0", new: true });
+assert.equal(r.error, false, r.text);
+assert.equal(existsSync(join(ws, "walk.aseprite.bak")), false);
+r = await tool("export", { file: "walk.aseprite", out: "walk.png", scale: 4 });
+assert.equal(r.error, false, r.text);
+const atlas = JSON.parse(readFileSync(join(ws, "walk.json"), "utf8"));
+assert.deepEqual(atlas.frames[1].frame, { x: 16, y: 0, w: 16, h: 16 });
+assert.deepEqual([atlas.meta.size, atlas.meta.scale], [{ w: 32, h: 16 }, "4"]);
+
+// def + for in one eval; an error inside a def points at the body line and names the call
+r = await tool("eval", { file: "walk.aseprite", code: "def dot xx\n  fill rect(xx, 0, 1, 1) 8\nend\nfor ii in 0..3\n  dot ii\nend", bare: true });
+assert.equal(r.error, false, r.text);
+assert.match(r.text, /^8888$/m);
+r = await tool("eval", { file: "walk.aseprite", code: "def dot xx\n  fill rect(xx, 0, 1, 1) z\nend\ndot 1" });
+assert.equal(r.error, true);
+assert.match(r.text, /line 2:26: .* \(in dot, called on line 4\)\n {4}fill rect\(xx, 0, 1, 1\) z\n {27}\^/);
+
 // sandbox
 r = await tool("eval", { file: "../escape.aseprite", code: "sprite 4 4" });
 assert.equal(r.error, true);

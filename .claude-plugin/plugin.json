@@ -1,6 +1,6 @@
 {
   "name": "pxl",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Draw and animate .aseprite pixel art with a script language: MCP tools (eval, look, tx, export) plus a pixel-art craft skill",
   "author": { "name": "dunkbing" },
   "homepage": "https://github.com/dunkbing/pxl",

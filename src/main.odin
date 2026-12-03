@@ -21,17 +21,21 @@ USAGE :: `usage:
                                     files must stay inside folder (default: the current one)
   pxl spec                          the drawing language reference
   pxl skill [topic]                 the pixel-art skill (how to draw well with pxl)
-  pxl eval <file.aseprite> [script|-] [--look] [--frame N] [--new]
-                                    (--new: start over; the script begins with sprite)
+  pxl eval <file.aseprite> [script|-] [--new] [--quiet] [--look [look options]]
                                     run a pxl script (stdin if no script) and save;
                                     nothing is written if any line fails;
                                     the previous file is kept as <file>.bak
-  pxl info <file.aseprite>          layers, frames, tags, palette keys
+                                    (--new: start over from a script that begins with
+                                    sprite, no .bak; --quiet: one short OK line)
+  pxl info <file.aseprite> [--bounds]
+                                    layers, frames, tags, palette keys
+                                    (--bounds: each frame's opaque box)
   pxl look <file.aseprite> [--frame N] [--layer NAME] [--bare] [--crop x,y,w,h]
                                     (--crop: a paste-ready grid X Y ... end block)
                                     text grid with rulers + legend (--bare: rows only)
-  pxl png  <file.aseprite> <out.png> [--frame N] [--layer NAME] [--scale N] [--strip|--onion]
-                                    (--strip: all frames in a row; --onion: prev/next frames tinted underneath)
+  pxl png  <file.aseprite> <out.png> [--frame N] [--layer NAME] [--scale N] [--strip|--onion] [--bg RRGGBB]
+                                    (--strip: all frames in a row; --onion: prev/next frames tinted underneath;
+                                    --bg: preview on a background colour)
   pxl export <file.aseprite> <out.png|out.gif> [--scale N]
                                     .gif: animation; .png: image, or sheet + .json atlas if animated
   pxl copy <in.aseprite> <out.aseprite>                  read + write (round trip)
@@ -70,20 +74,10 @@ main :: proc() {
 		eval(args[2], args[3:])
 	case "info":
 		_, spr := load(args[2])
-		print_info(&spr)
+		print_info(&spr, has_flag(args[3:], "--bounds"))
 	case "look":
 		_, spr := load(args[2])
-		frame, layer := view_flags(&spr, args[3:])
-		rgba := view.composite(&spr, frame, layer)
-		if crop, ok := flag_str(args[3:], "--crop"); ok {
-			// a paste-ready `grid X Y ... end` block for that rectangle
-			r, rok := parse_rect(crop)
-			block, bok := view.crop_block(&spr, rgba, r[0], r[1], r[2], r[3])
-			if !rok || !bok do fail("--crop %s: use x,y,w,h inside the %dx%d canvas", crop, spr.w, spr.h)
-			fmt.print(block)
-		} else {
-			fmt.print(view.grid(&spr, rgba, bare = has_flag(args[3:], "--bare")))
-		}
+		print_look(&spr, args[3:])
 	case "png":
 		if len(args) < 4 do usage()
 		_, spr := load(args[2])
@@ -92,6 +86,16 @@ main :: proc() {
 		rgba, w, h := view.composite(&spr, frame, layer), spr.w, spr.h
 		if has_flag(args[4:], "--strip") do rgba, w, h = view.strip(&spr, view.all_frames(&spr), layer, gap = 1)
 		else if has_flag(args[4:], "--onion") do rgba = view.onion(&spr, frame, layer)
+		if bg, ok := flag_str(args[4:], "--bg"); ok {
+			// preview on a background colour, the sprite itself is untouched
+			c, cok := parse_rgb(bg)
+			if !cok do fail("--bg %s: use rrggbb (quote it as '#rrggbb': an unquoted # starts a shell comment)", bg)
+			for i := 0; i < len(rgba); i += 4 {
+				a := int(rgba[i + 3])
+				for ch in 0 ..< 3 do rgba[i + ch] = u8((int(rgba[i + ch]) * a + int(c[ch]) * (255 - a)) / 255)
+				rgba[i + 3] = 255
+			}
+		}
 		if !view.write_png(args[3], rgba, w, h, scale) do fail("%s: could not write PNG", args[3])
 	case "export":
 		if len(args) < 4 do usage()
@@ -145,7 +149,7 @@ eval :: proc(path: string, args: []string) {
 	if rerr != nil do fail("%s: %v", script_path, rerr)
 
 	spr: doc.Sprite
-	// --new: start over (the script begins with `sprite`); the old file still goes to .bak
+	// --new: start over (the script begins with `sprite`); a rebuild leaves no .bak behind
 	fresh := has_flag(args, "--new")
 	old, on_disk := []u8{}, os.exists(path)
 	if on_disk && fresh {
@@ -167,48 +171,37 @@ eval :: proc(path: string, args: []string) {
 	}
 	if !st.has_sprite do fail("%s doesn't exist: start the script with `sprite W H [indexed|rgba|gray]`", path)
 
-	if on_disk {
+	if on_disk && !fresh {
 		if err := os.write_entire_file(strings.concatenate({path, ".bak"}), old); err != nil do fail("%s.bak: %v", path, err)
 	}
 	doc.trim_cels(&spr) // cels shrink back after erases
 	save(path, &spr)
 
 	r := st.report
-	fmt.print(lang.summary(&spr, &r))
-	if len(r.regions) > 0 do fmt.printf("; regions: %s", strings.join(r.regions[:], " "))
-	fmt.println()
-	for w in r.warnings do fmt.println("warning:", w)
-	if has_flag(args, "--look") {
-		frame := flag_int(args, "--frame", st.frame)
-		if frame < 0 || frame >= len(spr.frames) do fail("--frame %d: sprite has %d frames", frame, len(spr.frames))
-		fmt.print(view.grid(&spr, view.composite(&spr, frame)))
+	if has_flag(args, "--quiet") {
+		fmt.printfln("OK %d statement%s", r.statements, "" if r.statements == 1 else "s")
+	} else {
+		fmt.print(lang.summary(&spr, &r))
+		if len(r.regions) > 0 do fmt.printf("; regions: %s", strings.join(r.regions[:], " "))
+		fmt.println()
 	}
+	for w in r.warnings do fmt.println("warning:", w)
+	if has_flag(args, "--look") do print_look(&spr, args, st.frame)
 }
 
-// .gif: animated, all frames. .png: one frame -> that image; several -> a
-// horizontal sheet plus an Aseprite-style JSON atlas next to it.
-export :: proc(spr: ^doc.Sprite, out: string, scale_arg: int) -> string {
-	scale := clamp(scale_arg, 1, 64)
-	switch {
-	case strings.has_suffix(out, ".gif"):
-		frames := make([]view.Gif_Frame, len(spr.frames))
-		for &f, i in frames {
-			f = {view.upscale(view.composite(spr, i), spr.w, spr.h, scale), int(spr.frames[i].duration)}
-		}
-		data, err := view.encode_gif(frames, spr.w * scale, spr.h * scale)
-		if err != "" do return fmt.tprintf("%s: %s", out, err)
-		if werr := os.write_entire_file(out, data); werr != nil do return fmt.tprintf("%s: %v", out, werr)
-	case strings.has_suffix(out, ".png"):
-		rgba, w, h := view.strip(spr, view.all_frames(spr))
-		if !view.write_png(out, rgba, w, h, scale) do return fmt.tprintf("%s: could not write PNG", out)
-		if len(spr.frames) > 1 {
-			json_path := strings.concatenate({strings.trim_suffix(out, ".png"), ".json"})
-			if werr := os.write_entire_file(json_path, view.sheet_json(spr, out)); werr != nil do return fmt.tprintf("%s: %v", json_path, werr)
-		}
-	case:
-		return fmt.tprintf("%s: export to .png (image or sheet + json) or .gif", out)
+// The text view of look and eval --look: --frame, --layer, --bare, or --crop for a grid block.
+print_look :: proc(spr: ^doc.Sprite, args: []string, default_frame := 0) {
+	frame, layer := view_flags(spr, args, default_frame)
+	rgba := view.composite(spr, frame, layer)
+	if crop, ok := flag_str(args, "--crop"); ok {
+		// a paste-ready `grid X Y ... end` block for that rectangle
+		r, rok := parse_rect(crop)
+		block, bok := view.crop_block(spr, rgba, r[0], r[1], r[2], r[3])
+		if !rok || !bok do fail("--crop %s: use x,y,w,h inside the %dx%d canvas", crop, spr.w, spr.h)
+		fmt.print(block)
+	} else {
+		fmt.print(view.grid(spr, rgba, bare = has_flag(args, "--bare")))
 	}
-	return ""
 }
 
 has_flag :: proc(args: []string, name: string) -> bool {
@@ -217,7 +210,10 @@ has_flag :: proc(args: []string, name: string) -> bool {
 }
 
 flag_str :: proc(args: []string, name: string) -> (string, bool) {
-	for a, i in args do if a == name && i + 1 < len(args) do return args[i + 1], true
+	for a, i in args do if a == name {
+		if i + 1 >= len(args) do fail("%s needs a value", name)
+		return args[i + 1], true
+	}
 	return "", false
 }
 
@@ -229,8 +225,8 @@ flag_int :: proc(args: []string, name: string, default: int) -> int {
 	return n
 }
 
-view_flags :: proc(spr: ^doc.Sprite, args: []string) -> (frame, layer: int) {
-	frame = flag_int(args, "--frame", 0)
+view_flags :: proc(spr: ^doc.Sprite, args: []string, default_frame := 0) -> (frame, layer: int) {
+	frame = flag_int(args, "--frame", default_frame)
 	if frame < 0 || frame >= len(spr.frames) do fail("--frame %d: sprite has %d frames", frame, len(spr.frames))
 	layer = -1
 	if name, ok := flag_str(args, "--layer"); ok {
@@ -241,8 +237,11 @@ view_flags :: proc(spr: ^doc.Sprite, args: []string) -> (frame, layer: int) {
 	return
 }
 
-print_info :: proc(spr: ^doc.Sprite) {
-	fmt.printfln("%dx%d %v, %d colors, %d frames", spr.w, spr.h, spr.mode, len(spr.palette), len(spr.frames))
+print_info :: proc(spr: ^doc.Sprite, bounds := false) {
+	// indexed palettes reserve an entry for transparency: it is not a colour of the budget
+	ncolors, plus := len(spr.palette), ""
+	if spr.mode == .Indexed && int(spr.transparent_index) < ncolors do ncolors, plus = ncolors - 1, " (+ transparent)"
+	fmt.printfln("%dx%d %v, %d colors%s, %d frames", spr.w, spr.h, spr.mode, ncolors, plus, len(spr.frames))
 	fmt.println("layers:")
 	for l, i in spr.layers {
 		spaces := "                "
@@ -262,6 +261,18 @@ print_info :: proc(spr: ^doc.Sprite) {
 		}
 		for rc in fr.raw do fmt.printf(" [%04x]", rc.type)
 		fmt.println()
+	}
+	if bounds {
+		fmt.println("bounds (opaque pixels of each frame):")
+		for f in 0 ..< len(spr.frames) {
+			rgba := view.composite(spr, f)
+			x0, y0, x1, y1 := spr.w, spr.h, -1, -1
+			for y in 0 ..< spr.h do for x in 0 ..< spr.w do if rgba[(y * spr.w + x) * 4 + 3] != 0 {
+				x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+			}
+			if x1 < 0 do fmt.printfln("  %d empty", f)
+			else do fmt.printfln("  %d x=%d..%d y=%d..%d (%dx%d)", f, x0, x1, y0, y1, x1 - x0 + 1, y1 - y0 + 1)
+		}
 	}
 	for t in spr.tags do fmt.printfln("tag %s %d-%d %v repeat=%d", t.name, t.from, t.to, t.dir, t.repeat)
 	keys := doc.palette_keys(spr)
@@ -309,6 +320,14 @@ demo :: proc() -> doc.Sprite {
 		raster.paint(&spr, 1, f, right, {NAVY, 0, 0, 0})
 	}
 	return spr
+}
+
+// "rrggbb" or "#rrggbb"
+parse_rgb :: proc(s: string) -> (c: [3]u8, ok: bool) {
+	hex := strings.trim_prefix(s, "#")
+	if len(hex) != 6 do return
+	v := strconv.parse_u64_of_base(hex, 16) or_return
+	return {u8(v >> 16), u8(v >> 8), u8(v)}, true
 }
 
 parse_rect :: proc(s: string) -> (r: [4]int, ok: bool) {

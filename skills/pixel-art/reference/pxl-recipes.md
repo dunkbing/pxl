@@ -92,11 +92,66 @@ _a
 end
 ```
 
-To see the frames, use MCP `look` with `mode: strip` (CLI: `pxl png FILE out.png --strip`), or `onion` to see what moved since the previous frame (CLI: `--onion --frame N`). Export a PNG sheet for a still preview. Use a GIF for timing. pxl exports every frame in file order with its duration. Tags describe ranges and directions in the sprite and atlas. To preview a ping-pong cycle in GIF, put the return poses into actual frames.
+To see the frames, use MCP `look` with `mode: strip` (CLI: `pxl png FILE out.png --strip`), or `onion` to see what moved since the previous frame (CLI: `--onion --frame N`). Export a PNG sheet for a still preview (with `--scale N`, the `.json` atlas is in the scaled sheet's pixels). Use a GIF for timing. To judge dark outlines, preview on a background: `pxl png FILE out.png --strip --scale 4 --bg 3a3a4a`. pxl exports every frame in file order with its duration. Tags describe ranges and directions in the sprite and atlas. To preview a ping-pong cycle in GIF, put the return poses into actual frames.
 
 Make room before animating: `canvas W H bottom` adds headroom above a character, and `offset DX DY` shifts the whole sprite and its named regions.
 
 For independently moving parts, use separate layers and `move DX DY` on the intended cel. `copy REGION DX DY from=LAYER frame=N` stamps opaque source pixels without clearing old pixels. Clear stale pixels when replacing a pose.
+
+## A walking character: one script, one layer per limb
+
+Write the deliverable as one script that rebuilds the sprite from `sprite` on, and rerun it with `pxl eval FILE walk.pxl --new` (MCP: `new: true`) after each fix. Named regions don't survive between CLI runs anyway, and a rebuild leaves no `.bak` behind. `def` turns the per-frame statements into one call per pose, so a 6-frame walk stays about 30 lines:
+
+```pxl
+sprite 16 16
+color k #1b1622
+ramp bl #6b6478 #e8e2d0
+layer far
+layer body
+layer near
+def torso bob
+  chest = rect(6, 3+bob, 5, 7)
+  fill chest l
+  fill outline(chest) k
+end
+def leg dx lift bob col
+  bone = line(8, 9+bob, 9+dx/2, 12-lift, 8+dx, 15-lift, thin)
+  fill outline(bone) - layer(body) k
+  fill bone col
+end
+def pose fr nx nlift fx flift bob
+  frame fr dur=120
+  layer body
+  erase all()
+  torso bob
+  layer near
+  erase all()
+  leg nx nlift bob l
+  layer far
+  erase all()
+  leg fx flift bob b
+end
+pose 0  3 0 -3 0 0
+pose 1  1 0 -1 2 1
+pose 2 -1 0  1 1 0
+pose 3 -3 0  3 0 0
+pose 4 -1 2  1 0 1
+pose 5  1 1 -1 0 0
+tag walk 0 5
+```
+
+What makes it read:
+
+- **`layer(NAME)` is a region.** `fill outline(bone) - layer(body) k` outlines a limb only against empty space, so the near leg's outline doesn't cut a line across the torso. It reads the named layer in the current frame, so draw the body first.
+- **Near limbs light, far limbs dark.** Use one ramp: the near leg takes the light key (`l`), the far leg the dark one (`b`), on layers above and below the body. Without the value step, two crossing legs merge into one shape.
+- **Thin limbs.** A 1 px `line` plus `outline` makes a skinny bone or robot leg. `line(…, thin)` drops the L-shaped double at each joint of a polyline. For a staircase drawn by hand, `erase color(k) - thin(color(k))` removes the doubles.
+- **Feet on the baseline.** Contact plan for 6 frames (y 15 is the ground): frame 0 both feet down (near in front); 1 near foot down, far foot lifting; 2 near foot under the hip, far foot passing; 3 both down (far in front); 4 far foot down, near lifting; 5 far foot under, near passing. Lower the torso 1 px on the down frames (1 and 4). Check with `pxl info FILE --bounds`: the bottom row of every frame should be the same.
+
+Reuse without a def:
+
+- `copy all() 0 0 from=near frame=0 remap=l:b` stamps frame 0's near leg onto the current (far) layer with the dark key: the second half of a walk reuses the first half's shapes with the limbs swapped.
+- `grid X Y clear` wipes the cel before stamping a redrawn part, instead of an `erase all()` before every grid. Short grid rows are padded with `.`, so a 1 px toe or crossguard needs no re-padding.
+- `let hy = 22` and `for fr in 1..5 … end` cover a value or a loop; numbers in shapes take arithmetic (`rect(hx+1, hy*2, 3, 3)`), and in statements it goes in parentheses (`move (dx*2) 0`). Names need 2+ characters and replace that word everywhere, so don't reuse a layer or region name (`layer far` inside `def pose fr far` breaks).
 
 ## Preview a repeating tile
 
