@@ -44,6 +44,8 @@ fill rim(body, top_left) & rect(4, 4, 4, 3) r
 fill outline(body) k
 ```
 
+On a large flat form, a full `rim(R, top_left)` draws an even light border that reads as banding. Limit it to the part that faces the light (the `& rect(...)` above), or patch the lit edge by hand with a small grid so its width varies.
+
 Use parentheses for mixed selectors. They otherwise evaluate left to right. `outline(R)` paints outside the mask, `outline(R, corners)` includes diagonals, and `edge(R)` stays inside. If parts should share an outline, outline their union. Use ordered dither such as `bayer(R, 8)` only where a short transition reads well in the rendered image.
 
 ## Add a moving part
@@ -90,7 +92,9 @@ _a
 end
 ```
 
-To see the frames, use MCP `look` with `mode: strip`, or export a PNG sheet for a still preview. Use a GIF for timing. pxl exports every frame in file order with its duration. Tags describe ranges and directions in the sprite and atlas. To preview a ping-pong cycle in GIF, put the return poses into actual frames.
+To see the frames, use MCP `look` with `mode: strip` (CLI: `pxl png FILE out.png --strip`), or `onion` to see what moved since the previous frame (CLI: `--onion --frame N`). Export a PNG sheet for a still preview. Use a GIF for timing. pxl exports every frame in file order with its duration. Tags describe ranges and directions in the sprite and atlas. To preview a ping-pong cycle in GIF, put the return poses into actual frames.
+
+Make room before animating: `canvas W H bottom` adds headroom above a character, and `offset DX DY` shifts the whole sprite and its named regions.
 
 For independently moving parts, use separate layers and `move DX DY` on the intended cel. `copy REGION DX DY from=LAYER frame=N` stamps opaque source pixels without clearing old pixels. Clear stale pixels when replacing a pose.
 

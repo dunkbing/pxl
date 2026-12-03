@@ -69,3 +69,30 @@ composite :: proc(spr: ^doc.Sprite, frame: int, only_layer := -1) -> []u8 {
 	}
 	return out
 }
+
+// Onion skin: this frame, with every pixel that differs in the previous frame tinted
+// red and in the next frame tinted green, drawn on top so it shows even over an
+// opaque background. Parts that don't move stay untinted; stray tints are boiling.
+onion :: proc(spr: ^doc.Sprite, frame: int, layer := -1) -> []u8 {
+	out := composite(spr, frame, layer)
+	n := len(spr.frames)
+	if n < 2 do return out
+	cur := make([]u8, len(out), context.temp_allocator)
+	copy(cur, out)
+	ghosts := [2]struct {
+		f:    int,
+		tint: [4]u8,
+	}{{(frame + 1) % n, {60, 220, 90, 255}}, {(frame - 1 + n) % n, {240, 60, 60, 255}}}
+	for g in ghosts {
+		if g.f == frame do continue
+		img := composite(spr, g.f, layer)
+		for i in 0 ..< spr.w * spr.h {
+			p := i * 4
+			if img[p + 3] == 0 || (img[p] == cur[p] && img[p + 1] == cur[p + 1] && img[p + 2] == cur[p + 2] && img[p + 3] == cur[p + 3]) do continue
+			dst := [4]u8{out[p], out[p + 1], out[p + 2], out[p + 3]}
+			px := blend_px(dst, g.tint, 110, .Normal)
+			copy(out[p:][:4], px[:])
+		}
+	}
+	return out
+}

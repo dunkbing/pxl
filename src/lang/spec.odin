@@ -4,15 +4,21 @@ package lang
 // Keep it short: it is paid for in tokens on every session.
 SPEC :: `pxl script: one statement per line, // comments. Coordinates are canvas pixels, (0,0) top-left.
 Colours are palette KEYS (one char; see the legend of a look) or #rrggbb[aa].
-  sprite W H [indexed|rgba|gray]      only for a new file
+  sprite W H [indexed|rgba|gray] [pico8]   new file only; empty palette unless pico8 (keys 1..g)
   color k #8ccf63                      bind key k (adds the colour to the palette)
   ramp abcd #2a1a2e #ffe8a0            keys a..d = hue-shifted ramp dark->light
   ramp abcde #c0503a                   ramp around a base colour (middle key)
-  layer NAME [blend=multiply] [opacity=0..255] [hidden|visible]   select/create
+  layer NAME [blend=multiply] [opacity=0..255] [hidden|visible]   select/create;
+                                       "quote names with spaces"; right after sprite, names Layer 1
   frame N [from M] [dur=MS]            select frame; N = count creates one (copy of M)
   NAME = REGION                        name a region (kept for this session)
   fill REGION KEY    erase REGION      paint / clear on the current layer+frame
-  flip REGION h|v    copy REGION DX DY [from=LAYER] [frame=N]    move 0 -1 (cel)
+  flip REGION h|v                      mirror a region in place
+  copy REGION DX DY [from=LAYER] [frame=N]   stamp opaque pixels, shifted
+  move DX DY                           shift the current layer's cel in the current frame
+  offset DX DY                         shift everything: all layers, frames and named regions
+  canvas W H [ANCHOR]                  resize; ANCHOR (default center) is where the art stays:
+                                       canvas 40 44 bottom adds headroom above a character
   tag NAME FROM TO [forward|reverse|pingpong]
   grid X Y [mirror] [name=NAME]        rows of keys until a line "end";
     ..kk..                             '.' keep, '_' erase; all rows same width;
@@ -24,5 +30,6 @@ REGION: rect(x,y,w,h[,hollow]) ellipse(x,y,w,h[,hollow]) circle(cx,cy,r[,hollow]
   bayer(R,0..16) and names; combine left to right with & | - (and, or, minus),
   ~R inverts, ( ) groups. DIR: left right top bottom top_left top_right bottom_left bottom_right.
   rim(R,top_left) = lit edge; R - shift(R,-2,-2) = shadow crescent away from top-left light.
-Example: body = circle(8,8,6)  fill body c  fill body - shift(body,-2,-2) 3  fill outline(body) 1
+Example: sprite 16 16  ramp abc #3a8f5c  color k #1a1020  layer body  ball = circle(8,8,6)
+  fill ball b  fill ball - shift(ball,-2,-2) a  fill rim(ball,top_left) & ball c  fill outline(ball) k
 `

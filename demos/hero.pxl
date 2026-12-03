@@ -1,0 +1,65 @@
+// A front-facing hero with a breathing idle. Upper body and legs on separate
+// layers so the idle is cel moves, not redraws. Light from the top left.
+sprite 24 22 indexed
+color k #1a1020                 // outline
+ramp nop #b8402e                // hair: n shadow, o base, p light
+ramp uvw #eaa47c                // skin: u shadow, v base, w light
+ramp abc #3c5cb4                // tunic
+ramp def #7a4a30                // belt, boots
+color W #fff6e0                 // eye glint
+
+layer legs
+grid 4 16 mirror name=legs
+  ...kaaak
+  ...kaaak
+  ...keeek
+  ..keeeek
+  ..kkkkkk
+end
+
+layer upper
+grid 4 0 mirror name=head
+  ....kkkk
+  ..kkoooo
+  .koooooo
+  .koooooo
+  kooooooo
+  kovvvvvv
+  kovvvvvv
+  kovvvvvv
+  .kvvvvvv
+  ..kkkkvv
+end
+grid 4 10 mirror name=torso
+  ...kbbbb
+  ..kbbbbb
+  .kvkbbbb
+  .kvkbbbb
+  .kkkdddd
+  ...kbbbb
+end
+
+// shading: light from the top left
+hair = color(o)
+face = color(v) & rect(0, 0, 24, 10)       // the head only, not the hands
+cloth = color(b)
+fill (rim(hair, top) & side(hair, left)) | rim(hair, left) - rect(0, 4, 24, 1) p
+fill side(hair, right) & (hair - shift(hair, -2, 0)) n
+fill face - shift(face, -2, 0) u
+fill cloth - shift(cloth, -2, 0) a
+fill rim(cloth, left) | (rim(cloth, top) & side(cloth, left)) c
+fill rect(9, 6, 1, 2) | rect(14, 6, 1, 2) k      // eyes go on after shading
+fill rect(9, 6, 1, 1) | rect(14, 6, 1, 1) W
+layer legs
+fill rim(color(e), top_left) f                  // boots live on the legs layer
+
+// idle: hold, sink 1px (breath), blink while low, rise. Uneven timing on purpose.
+frame 0 dur=400
+frame 1 from 0 dur=180
+layer upper
+move 0 1
+frame 2 from 1 dur=110
+layer upper
+fill rect(9, 7, 1, 1) | rect(14, 7, 1, 1) v     // blink: top of each eye closes
+frame 3 from 1 dur=180
+tag idle 0 3

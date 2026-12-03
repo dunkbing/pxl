@@ -48,6 +48,7 @@ Report :: struct {
 State :: struct {
 	spr:          ^doc.Sprite,
 	has_sprite:   bool, // false: the script must start with `sprite`
+	fresh:        bool, // `sprite` just made it: the first `layer NAME` renames the empty default layer
 	layer, frame: int,
 	regions:      map[string]raster.Mask,
 	report:       Report,
@@ -55,7 +56,7 @@ State :: struct {
 
 MAX_SIZE :: 1024
 
-COMMANDS :: []string{"sprite", "color", "ramp", "layer", "frame", "fill", "erase", "grid", "flip", "copy", "move", "tag"}
+COMMANDS :: []string{"sprite", "color", "ramp", "layer", "frame", "fill", "erase", "grid", "flip", "copy", "move", "offset", "canvas", "tag"}
 SHAPES :: []string{"rect", "ellipse", "circle", "line", "poly", "flood", "color", "layer", "all", "outline", "edge", "side", "rim", "shift", "checker", "bayer"}
 DIRS :: []string{"left", "right", "top", "bottom", "top_left", "top_right", "bottom_left", "bottom_right"}
 
@@ -249,6 +250,11 @@ statement :: proc(p: ^Parser) -> Maybe(Error) {
 	case "layer":
 		name := expect_name(p, "a layer name") or_return
 		idx, found := doc.find_layer(st.spr, name)
+		if !found && st.fresh && len(st.spr.layers) == 1 && !layer_has_cels(st.spr, 0) {
+			st.spr.layers[0].name = strings.clone(name) // name the empty default layer instead of adding one
+			idx, found = 0, true
+		}
+		st.fresh = false
 		if !found {
 			append(&st.spr.layers, doc.Layer{name = strings.clone(name), flags = doc.LAYER_VISIBLE | doc.LAYER_EDITABLE, opacity = 255})
 			idx = len(st.spr.layers) - 1
@@ -401,6 +407,38 @@ statement :: proc(p: ^Parser) -> Maybe(Error) {
 		}
 		return put(p, head, px[:])
 
+	case "offset":
+		// offset DX DY: shift everything (all layers, all frames) and the named regions
+		dx := expect_int(p, "dx") or_return
+		dy := expect_int(p, "dy") or_return
+		expect_end(p) or_return
+		doc.offset_all(st.spr, dx, dy)
+		shift_regions(st, dx, dy, st.spr.w, st.spr.h)
+		return nil
+
+	case "canvas":
+		// canvas W H [ANCHOR]: resize; the anchor says where the art stays (default center).
+		// canvas 40 40 bottom adds headroom above a character.
+		w_at := peek(p)
+		w := expect_int(p, "width") or_return
+		h := expect_int(p, "height") or_return
+		if w < 1 || h < 1 || w > MAX_SIZE || h > MAX_SIZE do return fail(p, w_at, "size %dx%d: each side must be 1..%d", w, h, MAX_SIZE)
+		ax, ay := 1, 1 // halves: 0 = left/top, 1 = centre, 2 = right/bottom
+		if t := peek(p); t.kind == .Ident {
+			next(p)
+			if t.text != "center" && !slice_has(DIRS, t.text) do return fail(p, t, "anchor must be center or one of %v", DIRS)
+			if strings.contains(t.text, "left") do ax = 0
+			if strings.contains(t.text, "right") do ax = 2
+			if strings.contains(t.text, "top") do ay = 0
+			if strings.contains(t.text, "bottom") do ay = 2
+		}
+		expect_end(p) or_return
+		dx, dy := (w - st.spr.w) * ax / 2, (h - st.spr.h) * ay / 2
+		doc.offset_all(st.spr, dx, dy)
+		st.spr.w, st.spr.h = w, h
+		shift_regions(st, dx, dy, w, h)
+		return nil
+
 	case "move":
 		dx := expect_int(p, "dx") or_return
 		dy := expect_int(p, "dy") or_return
@@ -452,18 +490,20 @@ statement_sprite :: proc(p: ^Parser, head: Token) -> Maybe(Error) {
 	h := expect_int(p, "height") or_return
 	if w < 1 || h < 1 || w > MAX_SIZE || h > MAX_SIZE do return fail(p, w_at, "size %dx%d: each side must be 1..%d", w, h, MAX_SIZE)
 	mode := doc.Color_Mode.Indexed
-	if t := peek(p); t.kind == .Ident {
-		next(p)
+	pico8 := false
+	for peek(p).kind != .End {
+		t := next(p)
 		switch t.text {
 		case "indexed": mode = .Indexed
 		case "rgba", "rgb": mode = .RGBA
 		case "gray", "grayscale": mode = .Grayscale
-		case: return fail(p, t, "unknown colour mode '%s': indexed, rgba or gray", t.text)
+		case "pico8": pico8 = true
+		case: return fail(p, t, "unknown sprite option %s: indexed, rgba, gray or pico8 (start with the PICO-8 palette)", describe(t))
 		}
 	}
-	expect_end(p) or_return
-	st.spr^ = doc.new_sprite(w, h, mode)
+	st.spr^ = doc.new_sprite(w, h, mode, pico8)
 	st.has_sprite = true
+	st.fresh = true
 	st.layer, st.frame = 0, 0
 	return nil
 }
@@ -490,6 +530,10 @@ clone :: proc(b: []u8) -> []u8 {
 // the palette doesn't have that colour yet. The name is saved in the file.
 bind_key :: proc(p: ^Parser, at: Token, key: u8, rgba: [4]u8) -> Maybe(Error) {
 	spr := p.st.spr
+	if old := doc.palette_keys(spr).index_of[key]; old >= 0 && spr.palette[old].rgba != rgba {
+		c := spr.palette[old].rgba
+		append(&p.st.report.warnings, fmt.tprintf("line %d: key '%c' was #%02x%02x%02x and now means another colour; pixels already drawn with it keep the old one", p.line, key, c[0], c[1], c[2]))
+	}
 	skip := int(spr.transparent_index) if spr.mode == .Indexed else -1
 	idx := -1
 	for e, i in spr.palette do if i != skip && e.rgba == rgba {
@@ -574,6 +618,8 @@ nearest :: proc(spr: ^doc.Sprite, rgba: [4]u8) -> int {
 
 paint :: proc(p: ^Parser, at: Token, m: raster.Mask, c: doc.Color, erase: bool) -> Maybe(Error) {
 	st := p.st
+	// an erase counts the pixels that were there, not the size of the region
+	if erase do count_opaque_in(st.spr, st.layer, st.frame, m, &st.report.erased)
 	res := raster.erase(st.spr, st.layer, st.frame, m) if erase else raster.paint(st.spr, st.layer, st.frame, m, c)
 	l := st.spr.layers[st.layer]
 	switch res {
@@ -585,8 +631,7 @@ paint :: proc(p: ^Parser, at: Token, m: raster.Mask, c: doc.Color, erase: bool) 
 	n := 0
 	for v in m.bits do n += int(v)
 	if n == 0 do empty_region(p, at)
-	else if erase do st.report.erased[{st.layer, st.frame}] += n
-	else do st.report.painted[{st.layer, st.frame}] += n
+	else if !erase do st.report.painted[{st.layer, st.frame}] += n
 	return nil
 }
 
@@ -944,4 +989,30 @@ summary :: proc(spr: ^doc.Sprite, r: ^Report, allocator := context.temp_allocato
 		if n, ok := r.erased[k]; ok do fmt.sbprintf(&b, "%s %d px erased", "" if k not_in r.painted else ",", n)
 	}
 	return strings.to_string(b)
+}
+
+layer_has_cels :: proc(spr: ^doc.Sprite, layer: int) -> bool {
+	for fr in spr.frames do for c in fr.cels do if c.layer == layer do return true
+	return false
+}
+
+// Add the number of non-transparent layer pixels inside `m` to counts[(layer, frame)].
+count_opaque_in :: proc(spr: ^doc.Sprite, layer, frame: int, m: raster.Mask, counts: ^map[[2]int]int) {
+	empty := doc.transparent(spr)
+	n := 0
+	for y in 0 ..< m.h do for x in 0 ..< m.w {
+		if !m.bits[y * m.w + x] do continue
+		c := doc.pixel_at(spr, layer, frame, x, y)
+		if c != empty && !(spr.mode != .Indexed && doc.to_rgba(spr, c)[3] == 0) do n += 1
+	}
+	if n > 0 do counts[{layer, frame}] += n
+}
+
+// Keep named regions on the art after `offset`/`canvas`: shift them, and resize to the canvas.
+shift_regions :: proc(st: ^State, dx, dy, w, h: int) {
+	for _, &m in st.regions {
+		out := raster.make_mask(w, h)
+		for y in 0 ..< m.h do for x in 0 ..< m.w do if m.bits[y * m.w + x] do raster.set(out, x + dx, y + dy)
+		m = out
+	}
 }

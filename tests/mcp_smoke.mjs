@@ -41,7 +41,7 @@ const evalDesc = list.result.tools[0].description;
 console.log(`tools: 4, eval description ~${Math.round(evalDesc.length / 4)} tokens`);
 
 // create, and read back the grid in the same reply
-let r = await tool("eval", { file: "blob.aseprite", code: "sprite 8 8\nball = circle(4, 4, 3)\nfill ball c\nfill outline(ball) 1" });
+let r = await tool("eval", { file: "blob.aseprite", code: "sprite 8 8 pico8\nball = circle(4, 4, 3)\nfill ball c\nfill outline(ball) 1" });
 assert.equal(r.error, false, r.text);
 assert.match(r.text, /OK 4 statements/);
 assert.match(r.text, /c=#00e436\[12\]/);

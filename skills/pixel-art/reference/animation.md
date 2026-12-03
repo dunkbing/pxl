@@ -37,13 +37,24 @@
 - Drive everything from the torso; hair, cloth and limbs follow and can lag a frame.
 - **Don't shift the whole sprite for an idle: it floats.** Keep the feet planted; move the
   upper body, head or hair by a pixel.
+  Floating characters (spirits, flyers, hovering enemies) are the exception: the whole-body
+  bob is the point. Hold the top and bottom of the bob longest and let trailing parts
+  (a hem, a scythe, a tail) follow a frame later.
+
+## Cloth, hems, tails and hair
+
+- A ripple is a wave that travels from the root to the tip: keep the root fixed, move the
+  middle a pixel, and move the tip the most, one frame later than the middle.
+- 3–4 shapes cycled are enough at small sizes; 1–2 px of movement reads, more looks rubbery.
+- Shade the ripple with the same light every frame, or the folds shimmer.
 
 ## Boiling and drift
 
 - Boiling: outline or face pixels changing between frames where nothing moves. It shimmers.
 - Fix: copy unchanged parts exactly from the previous frame (`frame N from M`), move whole
   parts (`move`, `copy`), keep the canvas size and pivot fixed, don't add colours per frame.
-- Check: look at the `strip`; changed pixels should sit only on the moving parts.
+- Check: look at the `strip`, or the onion view (`pxl png FILE out.png --onion --frame N`);
+  changed pixels should sit only on the moving parts.
 - Existing sprites may have linked cels. Editing their shared artwork can affect multiple
   frames. Check the other frames and use an independent cel for a frame-specific change.
 

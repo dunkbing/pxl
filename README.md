@@ -6,6 +6,21 @@ edit them in Aseprite.
 
 One binary: a command-line tool and an MCP server.
 
+## Why pxl
+
+- **Whole sprites, not single pixels.** One `eval` call draws a whole sprite. The 4-frame
+  animated potion in `demos/` is a 52-line script, saved in about 11 ms.
+- **Cheap on tokens.** 4 tools: the whole tool list, language reference included, is about 4.7 KB
+  (roughly 1,200 tokens). The agent reads its work back as text, not images: a 32x32 frame is about
+  1.4 KB as a grid with rulers, about 1 KB with `bare`. It asks for a PNG only when it needs one.
+- **Mistakes cost nothing.** A script either applies completely or not at all. Errors give the
+  line, the column and a suggestion (`unknown region 'haed' (did you mean 'head'?)`). Undo and
+  snapshots come built in.
+- **Real Aseprite files.** No Aseprite install needed, and you can still open and edit every file
+  in Aseprite. Round trips are tested against Aseprite itself, and layer blending matches
+  Aseprite's own export within 2/255 for all 19 blend modes.
+- **Lightweight.** One binary under 1 MB, no runtime, no dependencies.
+
 ## Install
 
 Download your platform's archive from [Releases](https://github.com/dunkbing/pxl/releases)
@@ -57,10 +72,14 @@ keeps the old file as `<file>.bak`. The craft skill is in [`skills/pixel-art`](s
 ## Command line
 
 ```text
-pxl eval <file.aseprite> [script|-] [--look]   run a script and save (nothing written on error)
-pxl look <file.aseprite> [--frame N] [--layer NAME] [--bare]
+pxl eval <file.aseprite> [script|-] [--look] [--new]
+                                   run a script and save (nothing written on error;
+                                   --new starts over from a script that begins with sprite)
+pxl look <file.aseprite> [--frame N] [--layer NAME] [--bare] [--crop x,y,w,h]
+                                   text grid; --crop prints a paste-ready grid block
 pxl info <file.aseprite>
-pxl png <file.aseprite> <out.png> [--frame N] [--scale N]
+pxl png <file.aseprite> <out.png> [--frame N] [--scale N] [--strip | --onion]
+                                   --strip: all frames in a row; --onion: what moved
 pxl export <file.aseprite> <out.gif|out.png> [--scale N]
 pxl spec                                       the language reference
 pxl mcp [folder]                               the MCP server

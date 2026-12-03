@@ -48,7 +48,7 @@ shapes_regions_and_frames :: proc(t: ^testing.T) {
 	spr: doc.Sprite
 	st := new_state(&spr)
 	err := run(&st, `
-sprite 7 7
+sprite 7 7 pico8
 ball = circle(3, 3, 2)          // keys 1..f are the PICO-8 colours
 fill ball c
 fill outline(ball) 1
@@ -90,8 +90,8 @@ errors_point_at_the_problem :: proc(t: ^testing.T) {
 		{"sprite 4 4\nfill circle 1", 2, 6, "circle is a shape"},
 		{"sprite 4 4\nframe 3", 2, 7, "next new one is 1"},
 		{"sprite 4 4\nlayer fx blend=multipy", 2, 16, "did you mean 'multiply'"},
-		{"sprite 4 4\ngrid 0 0\n  11\n  111\nend", 4, 3, "row 2 is 3 wide"},
-		{"sprite 4 4\ngrid 0 0\n  1z\nend", 3, 4, "'z' is not a palette key"},
+		{"sprite 4 4 pico8\ngrid 0 0\n  11\n  111\nend", 4, 3, "row 2 is 3 wide"},
+		{"sprite 4 4 pico8\ngrid 0 0\n  1z\nend", 3, 4, "'z' is not a palette key"},
 		{"sprite 4 4\ngrid 0 0\n  11", 2, 1, "no closing `end`"},
 		{"sprite 4 4\nsprite 4 4", 2, 1, "already open"},
 		{"sprite 4 4\nfill side(all(), up) 1", 2, 18, "direction must be"},
@@ -115,7 +115,7 @@ ramps_dither_flip_copy :: proc(t: ^testing.T) {
 	spr: doc.Sprite
 	st := new_state(&spr)
 	err := run(&st, `
-sprite 6 4
+sprite 6 4 pico8
 ramp xyz #c0503a
 grid 0 0
   xy....
@@ -145,7 +145,7 @@ report_counts_and_warnings :: proc(t: ^testing.T) {
 	spr: doc.Sprite
 	st := new_state(&spr)
 	err := run(&st, `
-sprite 8 8
+sprite 8 8 pico8
 layer b
 fill rect(0, 0, 2, 2) 1
 layer a
@@ -170,4 +170,55 @@ copy rect(6, 6, 2, 2) 1 1
 		e, failed := run(&st2, src).?
 		testing.expectf(t, failed && strings.contains(e.msg, "negative"), "%q: %v", src, e)
 	}
+}
+
+@(test)
+subagent_feedback_fixes :: proc(t: ^testing.T) {
+	arena: vmem.Arena
+	context.allocator = vmem.arena_allocator(&arena)
+	defer vmem.arena_destroy(&arena)
+
+	// a fresh sprite: empty palette, and the first layer statement names the default layer
+	spr: doc.Sprite
+	st := new_state(&spr)
+	err := run(&st, `
+sprite 6 4
+color k #1a1020
+color a #c04040
+layer body
+grid 0 0 name=dot
+  kk
+end
+erase rect(0, 0, 6, 4)
+fill dot a
+color a #40c040
+`)
+	testing.expectf(t, err == nil, "%v", err)
+	testing.expect_value(t, len(spr.palette), 4) // transparent + k + both a colours
+	testing.expect_value(t, len(spr.layers), 1)
+	testing.expect_value(t, spr.layers[0].name, "body")
+	// the erase counts the 2 pixels that were there, not the 24 in the region
+	testing.expect_value(t, summary(&spr, &st.report), "OK 8 statements; body f0: 4 px, 2 px erased")
+	testing.expect_value(t, len(st.report.warnings), 1)
+	if len(st.report.warnings) == 1 do testing.expect(t, strings.contains(st.report.warnings[0], "key 'a' was #c04040"))
+
+	// canvas with an anchor moves the art and the named regions together
+	err = run(&st, "canvas 8 8 bottom\nfill dot k\n")
+	testing.expectf(t, err == nil, "%v", err)
+	testing.expect_value(t, spr.w, 8)
+	testing.expect_value(t, bare(&spr), "........\n........\n........\n........\n.kk.....\n........\n........\n........\n")
+	err = run(&st, "offset 0 -1\n")
+	testing.expect_value(t, bare(&spr)[9 * 3:][:9], ".kk.....\n")
+
+	// a crop is a paste-ready grid block
+	block, ok := view.crop_block(&spr, view.composite(&spr, 0), 0, 3, 4, 1)
+	testing.expect(t, ok)
+	testing.expect_value(t, block, "grid 0 3\n  .kk.\nend\n")
+
+	// trimming shrinks a cel back to its pixels
+	cel := doc.get_cel(&spr, 0, 0)
+	doc.trim_cels(&spr)
+	cel = doc.get_cel(&spr, 0, 0)
+	testing.expect_value(t, cel.image.w, 2)
+	testing.expect_value(t, cel.image.h, 1)
 }

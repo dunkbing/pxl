@@ -11,8 +11,9 @@ import "../doc"
 // the palette (blends, semi-transparent results) get the next free key and
 // are marked in the legend: they can be read but not written back.
 // `bare`: rows only, no rulers or legend (ready to paste into a grid block).
-grid :: proc(spr: ^doc.Sprite, rgba: []u8, bare := false) -> string {
-	w, h := spr.w, spr.h
+grid :: proc(spr: ^doc.Sprite, rgba: []u8, bare := false, width := 0, height := 0) -> string {
+	w := width if width > 0 else spr.w // rgba may be a crop (see crop_block)
+	h := height if height > 0 else spr.h
 	keys := doc.palette_keys(spr)
 	key_of := make(map[[4]u8]u8, context.temp_allocator)
 	palette_index := make(map[[4]u8]int, context.temp_allocator)
@@ -93,4 +94,18 @@ grid :: proc(spr: ^doc.Sprite, rgba: []u8, bare := false) -> string {
 slice_has :: proc(s: [][4]u8, c: [4]u8) -> bool {
 	for v in s do if v == c do return true
 	return false
+}
+
+// A paste-ready `grid X Y ... end` block for the rectangle (x, y, w, h) of an
+// RGBA frame: edit the rows and send the block back as a script.
+crop_block :: proc(spr: ^doc.Sprite, rgba: []u8, x, y, w, h: int) -> (string, bool) {
+	if w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > spr.w || y + h > spr.h do return "", false
+	crop := make([]u8, w * h * 4, context.temp_allocator)
+	for row in 0 ..< h do copy(crop[row * w * 4:][:w * 4], rgba[((y + row) * spr.w + x) * 4:][:w * 4])
+	rows := grid(spr, crop, bare = true, width = w, height = h)
+	b := strings.builder_make()
+	fmt.sbprintfln(&b, "grid %d %d", x, y)
+	for line in strings.split_lines(strings.trim_right(rows, "\n"), context.temp_allocator) do fmt.sbprintfln(&b, "  %s", line)
+	strings.write_string(&b, "end\n")
+	return strings.to_string(b), true
 }

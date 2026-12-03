@@ -1,0 +1,65 @@
+// Ninja, side view facing right, crouched. The scarf flutters on its own layer
+// (secondary motion) while the body holds. Light from the top left.
+sprite 28 24 indexed
+color k #120c1c                 // outline
+ramp def #2e3350                // suit: d shadow, e base, f light
+ramp rst #c43a3a                // scarf, sash
+color v #eaa47c                 // skin at the eye slit
+ramp xyz #a8b0c0                // steel
+
+layer body
+grid 6 1 name=ninja
+  ......kkkkk.......
+  .....keeeeek......
+  ....keeeeeeek.....
+  ....keeeeeeeek....
+  ....keeeevvvvk....
+  ....keeeevvkvk....
+  ....keeeeeeeek....
+  .....keeeeeek.....
+  ...kksssssskk.....
+  ..keeeeeeeeeek....
+  .keeeeeeeeeeeek...
+  .keeekeeeeeeeeekk.
+  .keeekeeeeeeeekvvk
+  ..kkkeeeeeeeeekkk.
+  ....keeeesssek....
+  ...keeeeeeeeeek...
+  ..keeeeekkeeeeek..
+  .keeeeek..keeeek..
+  keeeeek....keeeek.
+  keeek.......keeek.
+  kddk........kddk..
+  kkkk........kkkkk.
+end
+
+suit = color(e)
+fill suit - shift(suit, -2, -2) d
+fill rim(suit, top_left) & side(suit, left) f
+fill rim(color(s), top) t
+fill line(24, 13, 27, 13) y                    // kunai held forward
+fill rect(27, 13, 1, 1) z
+fill rect(24, 12, 1, 1) | rect(24, 14, 1, 1) k
+
+// scarf tail behind the neck: 3 positions, rest frame held longest
+layer scarf
+tail = poly(11, 9, 6, 8, 2, 7, 2, 9, 7, 10, 11, 10)
+fill tail s
+fill rim(tail, top) t
+fill outline(tail) - ninja k
+frame 0 dur=200
+frame 1 from 0 dur=120
+layer scarf
+erase all()
+tail = poly(11, 9, 6, 9, 2, 10, 2, 12, 7, 11, 11, 10)
+fill tail s
+fill rim(tail, top) t
+fill outline(tail) - ninja k
+frame 2 from 0 dur=120
+layer scarf
+erase all()
+tail = poly(11, 9, 6, 10, 2, 8, 2, 10, 6, 12, 11, 10)
+fill tail s
+fill rim(tail, top) t
+fill outline(tail) - ninja k
+tag flutter 0 2 pingpong

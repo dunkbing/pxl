@@ -16,14 +16,14 @@ PICO8 :: [16][4]u8 {
 
 // A sprite as Aseprite's File > New makes it: one layer, one 100 ms frame.
 // Palette: entry 0 is transparent (Aseprite's default transparent index),
-// then the 16 PICO-8 colours at indices 1..16.
-new_sprite :: proc(w, h: int, mode: Color_Mode) -> (spr: Sprite) {
+// then, with `pico8`, the 16 PICO-8 colours at indices 1..16.
+new_sprite :: proc(w, h: int, mode: Color_Mode, pico8 := true) -> (spr: Sprite) {
 	spr.w, spr.h, spr.mode = w, h, mode
 	spr.flags = FLAG_LAYER_OPACITY_VALID
 	spr.pixel_w, spr.pixel_h = 1, 1
 	spr.grid_w, spr.grid_h = 16, 16
 	append(&spr.palette, Palette_Entry{rgba = {0, 0, 0, 0}})
-	for c in PICO8 do append(&spr.palette, Palette_Entry{rgba = c})
+	if pico8 do for c in PICO8 do append(&spr.palette, Palette_Entry{rgba = c})
 	spr.ncolors = u16(len(spr.palette))
 	append(&spr.layers, Layer{name = "Layer 1", flags = LAYER_VISIBLE | LAYER_EDITABLE, opacity = 255})
 	append(&spr.frames, Frame{duration = 100})
@@ -94,4 +94,47 @@ to_rgba :: proc(spr: ^Sprite, c: Color, background := false) -> [4]u8 {
 		return c
 	}
 	return {}
+}
+
+// Crop every image cel to its opaque pixels, and drop cels left empty (unless a
+// linked cel shares them). Aseprite stores cels trimmed too; without this, a cel
+// keeps the largest size it ever had. Background cels stay canvas-sized.
+trim_cels :: proc(spr: ^Sprite) {
+	empty := transparent(spr)
+	bpp := bytes_per_pixel(spr.mode)
+	for &fr, fi in spr.frames {
+		for i := len(fr.cels) - 1; i >= 0; i -= 1 {
+			c := &fr.cels[i]
+			if c.kind != .Image || c.layer < 0 || c.layer >= len(spr.layers) || is_background(spr.layers[c.layer]) do continue
+			x0, y0, x1, y1 := c.image.w, c.image.h, -1, -1
+			for y in 0 ..< c.image.h do for x in 0 ..< c.image.w {
+				px := image_get(c.image, spr.mode, x, y)
+				if px == empty || (spr.mode != .Indexed && to_rgba(spr, px)[3] == 0) do continue
+				x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+			}
+			if x1 < 0 {
+				if !is_linked_to(spr, c.layer, fi) do ordered_remove(&fr.cels, i)
+				continue
+			}
+			if x0 == 0 && y0 == 0 && x1 == c.image.w - 1 && y1 == c.image.h - 1 do continue
+			w, h := x1 - x0 + 1, y1 - y0 + 1
+			px := make([]u8, w * h * bpp)
+			for row in 0 ..< h do copy(px[row * w * bpp:][:w * bpp], c.image.pixels[((y0 + row) * c.image.w + x0) * bpp:][:w * bpp])
+			c.x, c.y = c.x + x0, c.y + y0
+			c.image = {w = w, h = h, pixels = px}
+		}
+	}
+}
+
+is_linked_to :: proc(spr: ^Sprite, layer, frame: int) -> bool {
+	for fr in spr.frames do for c in fr.cels do if c.layer == layer && c.kind == .Linked && c.link == frame do return true
+	return false
+}
+
+// Shift every cel of every layer and frame (linked cels follow their source).
+offset_all :: proc(spr: ^Sprite, dx, dy: int) {
+	for &fr in spr.frames do for &c in fr.cels do if c.kind != .Linked {
+		c.x += dx
+		c.y += dy
+	}
 }

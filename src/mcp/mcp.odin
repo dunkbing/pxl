@@ -9,6 +9,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 import "../ase"
 import "../doc"
@@ -107,8 +108,8 @@ Craft (what makes pixel art look AI-made): 4-16 colours as hue-shifted ramps; on
 
 tools_json :: proc() -> string {
 	return strings.join(strings.split_lines(fmt.tprintf(`[
-{{"name":"eval","description":%s,"inputSchema":{{"type":"object","properties":{{"file":{{"type":"string","description":"path to a .aseprite file (created if missing; the script must then start with sprite)"}},"code":{{"type":"string"}},"look":{{"type":"boolean","description":"reply with the frame as a text grid (default true)"}},"bare":{{"type":"boolean","description":"grid rows only, no rulers or legend: ~30%% fewer tokens; use once you know the keys"}}}},"required":["file","code"]}}}},
-{{"name":"look","description":"See a sprite. mode grid: text, one key per pixel, with rulers and a legend (cheap, exact). png: an image (scale defaults to fit ~256px). strip: every frame side by side as an image.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"mode":{{"type":"string","enum":["grid","png","strip"]}},"frame":{{"type":"integer"}},"layer":{{"type":"string"}},"scale":{{"type":"integer"}},"bare":{{"type":"boolean","description":"grid mode: rows only, no rulers or legend (~30%% fewer tokens; rows paste straight into a grid block)"}}}},"required":["file"]}}}},
+{{"name":"eval","description":%s,"inputSchema":{{"type":"object","properties":{{"file":{{"type":"string","description":"path to a .aseprite file (created if missing; the script must then start with sprite)"}},"code":{{"type":"string"}},"look":{{"type":"boolean","description":"reply with the frame as a text grid (default true)"}},"bare":{{"type":"boolean","description":"grid rows only, no rulers or legend: ~30%% fewer tokens; use once you know the keys"}},"new":{{"type":"boolean","description":"start over: replace the file with what the script draws (it must begin with sprite); an error keeps the old file"}}}},"required":["file","code"]}}}},
+{{"name":"look","description":"See a sprite. mode grid: text, one key per pixel, with rulers and a legend (cheap, exact). png: an image (scale defaults to fit ~256px). strip: every frame side by side. onion: this frame over the previous (red) and next (green) frames, to check motion.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"mode":{{"type":"string","enum":["grid","png","strip","onion"]}},"crop":{{"type":"string","description":"x,y,w,h: reply with a paste-ready grid X Y ... end block for that rectangle"}},"frame":{{"type":"integer"}},"layer":{{"type":"string"}},"scale":{{"type":"integer"}},"bare":{{"type":"boolean","description":"grid mode: rows only, no rulers or legend (~30%% fewer tokens; rows paste straight into a grid block)"}}}},"required":["file"]}}}},
 {{"name":"tx","description":"Snapshots. undo: revert the last eval. snap: save a named snapshot. restore: go back to one. list: show them.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"op":{{"type":"string","enum":["undo","snap","restore","list"]}},"tag":{{"type":"string"}}}},"required":["file","op"]}}}},
 {{"name":"export","description":"Write game-ready files. .gif: animation. .png: the image, or a horizontal sheet plus an Aseprite-style .json atlas when there are several frames.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"out":{{"type":"string"}},"scale":{{"type":"integer"}}}},"required":["file","out"]}}}}
 ]`, jstr("Run a pxl script on a sprite: atomic (any error changes nothing), saves the file, replies with what changed and the current frame as a grid.\n" + lang.SPEC)), context.temp_allocator), "", context.temp_allocator)
@@ -235,6 +236,7 @@ top_layer :: proc(spr: ^doc.Sprite) -> int {
 }
 
 save :: proc(s: ^Session) -> string {
+	doc.trim_cels(&s.spr) // cels shrink back after erases
 	if !s.backed_up && s.saved != nil {
 		bak := strings.concatenate({s.path, ".bak"}, context.temp_allocator)
 		if link := symlink_in(bak); link != "" do return fmt.tprintf("%s is a symlink: not writing the backup through it", link)
@@ -252,7 +254,14 @@ eval :: proc(s: ^Session, code: string, args: json.Object, note: string) -> (str
 	saved_regions := make(map[string]raster.Mask)
 	for k, v in s.regions do saved_regions[k] = v
 
-	st := lang.State{spr = &s.spr, has_sprite = s.exists, layer = s.layer, frame = s.frame, regions = s.regions}
+	// new: true starts over (the script begins with `sprite`); an error still restores the old sprite
+	fresh := bool_arg(args, "new")
+	if fresh {
+		s.spr = {}
+		s.regions = make(map[string]raster.Mask)
+		s.layer, s.frame = 0, 0
+	}
+	st := lang.State{spr = &s.spr, has_sprite = s.exists && !fresh, layer = s.layer, frame = s.frame, regions = s.regions}
 	if err, failed := lang.run(&st, code).?; failed {
 		// roll back: sprite and regions as they were
 		if before != nil do s.spr, _ = ase.read(before)
@@ -318,6 +327,23 @@ look :: proc(s: ^Session, args: json.Object, note: string) -> (string, bool) {
 		rgba, w, h := view.strip(spr, view.all_frames(spr), layer, gap = 1)
 		png := view.encode_png(rgba, w, h, scale)
 		return image(fmt.tprintf("%s%d frames, left to right, at %dx", note, len(spr.frames), scale), png), false
+	case "onion":
+		png := view.encode_png(view.onion(spr, frame, layer), spr.w, spr.h, scale)
+		return image(fmt.tprintf("%sframe %d with the previous frame (red) and next frame (green) underneath, at %dx", note, frame, scale), png), false
+	}
+	if crop, ok := str_arg(args, "crop"); ok {
+		r: [4]int
+		parts := strings.split(crop, ",", context.temp_allocator)
+		valid := len(parts) == 4
+		if valid do for p, i in parts {
+			n, nok := strconv.parse_int(strings.trim_space(p))
+			r[i] = n
+			valid &&= nok
+		}
+		block, bok := "", false
+		if valid do block, bok = view.crop_block(spr, view.composite(spr, frame, layer), r[0], r[1], r[2], r[3])
+		if !bok do return text(fmt.tprintf("crop %q: use \"x,y,w,h\" inside the %dx%d canvas", crop, spr.w, spr.h)), true
+		return text(strings.concatenate({note, block}, context.temp_allocator)), false
 	}
 	return text(strings.concatenate({note, view.grid(spr, view.composite(spr, frame, layer), bare = bool_arg(args, "bare"))}, context.temp_allocator)), false
 }

@@ -19,14 +19,17 @@ USAGE :: `usage:
   pxl mcp [folder]                  MCP server on stdio (tools: eval, look, tx, export);
                                     files must stay inside folder (default: the current one)
   pxl spec                          the drawing language reference
-  pxl eval <file.aseprite> [script|-] [--look] [--frame N]
+  pxl eval <file.aseprite> [script|-] [--look] [--frame N] [--new]
+                                    (--new: start over; the script begins with sprite)
                                     run a pxl script (stdin if no script) and save;
                                     nothing is written if any line fails;
                                     the previous file is kept as <file>.bak
   pxl info <file.aseprite>          layers, frames, tags, palette keys
-  pxl look <file.aseprite> [--frame N] [--layer NAME] [--bare]
+  pxl look <file.aseprite> [--frame N] [--layer NAME] [--bare] [--crop x,y,w,h]
+                                    (--crop: a paste-ready grid X Y ... end block)
                                     text grid with rulers + legend (--bare: rows only)
-  pxl png  <file.aseprite> <out.png> [--frame N] [--layer NAME] [--scale N]
+  pxl png  <file.aseprite> <out.png> [--frame N] [--layer NAME] [--scale N] [--strip|--onion]
+                                    (--strip: all frames in a row; --onion: prev/next frames tinted underneath)
   pxl export <file.aseprite> <out.png|out.gif> [--scale N]
                                     .gif: animation; .png: image, or sheet + .json atlas if animated
   pxl copy <in.aseprite> <out.aseprite>                  read + write (round trip)
@@ -57,15 +60,25 @@ main :: proc() {
 	case "look":
 		_, spr := load(args[2])
 		frame, layer := view_flags(&spr, args[3:])
-		fmt.print(view.grid(&spr, view.composite(&spr, frame, layer), bare = has_flag(args[3:], "--bare")))
+		rgba := view.composite(&spr, frame, layer)
+		if crop, ok := flag_str(args[3:], "--crop"); ok {
+			// a paste-ready `grid X Y ... end` block for that rectangle
+			r, rok := parse_rect(crop)
+			block, bok := view.crop_block(&spr, rgba, r[0], r[1], r[2], r[3])
+			if !rok || !bok do fail("--crop %s: use x,y,w,h inside the %dx%d canvas", crop, spr.w, spr.h)
+			fmt.print(block)
+		} else {
+			fmt.print(view.grid(&spr, rgba, bare = has_flag(args[3:], "--bare")))
+		}
 	case "png":
 		if len(args) < 4 do usage()
 		_, spr := load(args[2])
 		frame, layer := view_flags(&spr, args[4:])
 		scale := flag_int(args[4:], "--scale", 1)
-		if !view.write_png(args[3], view.composite(&spr, frame, layer), spr.w, spr.h, scale) {
-			fail("%s: could not write PNG", args[3])
-		}
+		rgba, w, h := view.composite(&spr, frame, layer), spr.w, spr.h
+		if has_flag(args[4:], "--strip") do rgba, w, h = view.strip(&spr, view.all_frames(&spr), layer, gap = 1)
+		else if has_flag(args[4:], "--onion") do rgba = view.onion(&spr, frame, layer)
+		if !view.write_png(args[3], rgba, w, h, scale) do fail("%s: could not write PNG", args[3])
 	case "export":
 		if len(args) < 4 do usage()
 		_, spr := load(args[2])
@@ -118,8 +131,17 @@ eval :: proc(path: string, args: []string) {
 	if rerr != nil do fail("%s: %v", script_path, rerr)
 
 	spr: doc.Sprite
-	old, exists := []u8{}, os.exists(path)
-	if exists do old, spr = load(path)
+	// --new: start over (the script begins with `sprite`); the old file still goes to .bak
+	fresh := has_flag(args, "--new")
+	old, on_disk := []u8{}, os.exists(path)
+	if on_disk && fresh {
+		data, derr := os.read_entire_file(path, context.allocator)
+		if derr != nil do fail("%s: %v", path, derr)
+		old = data
+	} else if on_disk {
+		old, spr = load(path)
+	}
+	exists := on_disk && !fresh
 	st := lang.State{spr = &spr, has_sprite = exists}
 	if exists {
 		// start on the top paintable layer
@@ -131,9 +153,10 @@ eval :: proc(path: string, args: []string) {
 	}
 	if !st.has_sprite do fail("%s doesn't exist: start the script with `sprite W H [indexed|rgba|gray]`", path)
 
-	if exists {
+	if on_disk {
 		if err := os.write_entire_file(strings.concatenate({path, ".bak"}), old); err != nil do fail("%s.bak: %v", path, err)
 	}
+	doc.trim_cels(&spr) // cels shrink back after erases
 	save(path, &spr)
 
 	r := st.report
@@ -272,4 +295,13 @@ demo :: proc() -> doc.Sprite {
 		raster.paint(&spr, 1, f, right, {NAVY, 0, 0, 0})
 	}
 	return spr
+}
+
+parse_rect :: proc(s: string) -> (r: [4]int, ok: bool) {
+	parts := strings.split(s, ",", context.temp_allocator)
+	if len(parts) != 4 do return
+	for p, i in parts {
+		r[i] = strconv.parse_int(strings.trim_space(p)) or_return
+	}
+	return r, true
 }

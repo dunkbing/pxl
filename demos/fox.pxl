@@ -1,0 +1,60 @@
+// Fox, platformer side view facing right. Idle: the tail wags (own layer), body holds.
+sprite 28 20 indexed
+color k #2a1418                 // warm dark outline
+ramp opq #e0702e                // fur: o shadow, p base, q light
+ramp cwW #f6ead6                // cream: c shadow, w base, W light
+color n #3a2228                 // dark socks
+
+layer body
+grid 6 4 name=fox
+  ..........k...k.....
+  .........kpk.kpk....
+  .........kppkppk....
+  ........kpppppppk...
+  ........kppppkppk...
+  ........kpppppwwwk..
+  ........kpwwwwwwk...
+  .........kwwwwk.....
+  ..kkkkkkkkpwwwk.....
+  .kpppppppppppwwk....
+  kpppppppppppppwwk...
+  kopppppppppppppk....
+  .kooppppppppoook....
+  ..kpk.kpk..kpk.kpk..
+  ..knk.knk..knk.knk..
+  ..kkk.kkk..kkk.kkk..
+end
+head = color(p) & rect(0, 0, 28, 12)
+torso = color(p) & rect(0, 12, 28, 8)
+fill head - shift(head, -2, -1) o
+fill rim(head, top_left) & side(head, left) q
+fill torso - shift(torso, -2, -2) o
+fill rim(torso, top) & side(torso, left) q
+cream = color(w)
+fill cream - shift(cream, -1, -1) c
+
+layer tail
+tail = poly(8, 14, 4, 11, 1, 6, 3, 5, 7, 9, 10, 12)
+fill tail p
+fill tail - shift(tail, -1, -2) o
+fill tail & circle(2, 6, 2) w
+fill outline(tail) - fox k
+
+frame 0 dur=300
+frame 1 from 0 dur=120
+layer tail
+erase all()
+tail = poly(8, 14, 4, 12, 0, 9, 1, 7, 6, 10, 10, 12)
+fill tail p
+fill tail - shift(tail, -1, -2) o
+fill tail & circle(1, 9, 2) w
+fill outline(tail) - fox k
+frame 2 from 0 dur=120
+layer tail
+erase all()
+tail = poly(8, 14, 5, 10, 3, 4, 6, 3, 8, 8, 10, 12)
+fill tail p
+fill tail - shift(tail, -1, -2) o
+fill tail & circle(4, 4, 2) w
+fill outline(tail) - fox k
+tag idle 0 2 pingpong
