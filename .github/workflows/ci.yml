@@ -94,6 +94,10 @@ jobs:
             pwd >> "$GITHUB_PATH"
           fi
 
+      - name: Build Odin's bundled image libraries on Linux
+        if: runner.os == 'Linux'
+        run: sh "$(odin root)/vendor/stb/src/build_stb.sh" unix
+
       - name: Enable execution of the Intel macOS build
         if: matrix.target == 'darwin_amd64'
         run: |

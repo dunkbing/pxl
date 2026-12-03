@@ -5,6 +5,7 @@ pxl is a headless pixel-art editor for `.aseprite` sprites. Its drawing language
 Download the archive for your platform from [GitHub Releases](https://github.com/dunkbing/pxl/releases). Extract it and run `./pxl spec` on macOS or Linux, or `.\pxl.exe spec` in PowerShell. Releases include Windows x64 and both x64 and ARM64 for macOS and Linux, along with SHA-256 checksums.
 
 Build and try it from the repository root with Odin `dev-2026-11a` installed.
+On Linux, run `sh "$(odin root)/vendor/stb/src/build_stb.sh" unix` first if the compiler archive lacks the bundled image libraries.
 
 ```sh
 odin build src -out:pxl
