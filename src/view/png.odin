@@ -1,6 +1,7 @@
 package view
 
 import "base:runtime"
+import "core:c"
 import "core:strings"
 import stbi "vendor:stb/image"
 
@@ -11,7 +12,7 @@ write_png :: proc(path: string, rgba: []u8, w, h: int, scale := 1) -> bool {
 	s := max(scale, 1)
 	pixels := upscale(rgba, w, h, s)
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	return stbi.write_png(cpath, i32(w * s), i32(h * s), 4, raw_data(pixels), i32(w * s * 4)) != 0
+	return stbi.write_png(cpath, i32(w * s), i32(h * s), 4, raw_data(pixels), c.ptrdiff_t(w * s * 4)) != 0
 }
 
 // PNG bytes in memory (for MCP image replies).
@@ -24,7 +25,7 @@ encode_png :: proc(rgba: []u8, w, h: int, scale := 1) -> []u8 {
 		buf := (^[dynamic]u8)(ctx)
 		append(buf, ..([^]u8)(data)[:size])
 	}
-	stbi.write_png_to_func(collect, &out, i32(w * s), i32(h * s), 4, raw_data(pixels), i32(w * s * 4))
+	stbi.write_png_to_func(collect, &out, i32(w * s), i32(h * s), 4, raw_data(pixels), c.ptrdiff_t(w * s * 4))
 	return out[:]
 }
 

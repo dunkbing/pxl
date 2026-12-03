@@ -111,3 +111,30 @@ copy tile 32 32
 ```
 
 Look at the join across both axes and at the four-way corner. At 1×, notice any bright spot or diagonal that repeats every tile.
+
+## Small-shape gotchas
+
+- `circle(x, y, 1)` is a plus sign, not a dot. For a 2–4 px highlight, bubble or leaf cluster,
+  use `rect` pieces (`rect(11,6,3,1) | rect(12,7,1,1)`) or a small `grid`.
+- `grid … mirror` copies shading as well as shape, which lights a figure from the front. Draw
+  the mirrored grid in one mid tone, name it, then shade it from one side with regions:
+
+```pxl
+sprite 12 10
+ramp pqr #2a2238 #6a5a86
+color k #120e18
+grid 1 1 mirror name=figure
+  ...kk
+  ..kqq
+  .kqqq
+  .kqqq
+  kqqqq
+  kqqqq
+  kqqqq
+  .kkkk
+end
+cloth = color(q)
+fill cloth - shift(figure, -3, -2) p   // shadow from the solid silhouette; scale the shift to the sprite
+fill rim(cloth, top_left) & cloth r
+```
+

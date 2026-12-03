@@ -25,6 +25,7 @@
 package lang
 
 import "core:fmt"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "../doc"
@@ -38,7 +39,8 @@ Error :: struct {
 
 Report :: struct {
 	statements: int,
-	painted:    map[[2]int]int, // (layer, frame) -> pixels painted or erased
+	painted:    map[[2]int]int, // (layer, frame) -> pixels painted
+	erased:     map[[2]int]int, // (layer, frame) -> pixels erased
 	regions:    [dynamic]string,
 	warnings:   [dynamic]string,
 }
@@ -347,7 +349,10 @@ statement :: proc(p: ^Parser) -> Maybe(Error) {
 		if axis.text != "h" && axis.text != "v" do return fail(p, axis, "flip needs h (left-right) or v (up-down)")
 		expect_end(p) or_return
 		bx, by, bw, bh, any := raster.bbox(m)
-		if !any do return nil
+		if !any {
+			empty_region(p, head)
+			return nil
+		}
 		px := make([dynamic]raster.Pixel, context.temp_allocator)
 		empty := doc.transparent(st.spr)
 		for y in 0 ..< st.spr.h do for x in 0 ..< st.spr.w do if raster.get(m, x, y) do append(&px, raster.Pixel{x, y, empty})
@@ -579,8 +584,17 @@ paint :: proc(p: ^Parser, at: Token, m: raster.Mask, c: doc.Color, erase: bool) 
 	}
 	n := 0
 	for v in m.bits do n += int(v)
-	st.report.painted[{st.layer, st.frame}] += n
+	if n == 0 do empty_region(p, at)
+	else if erase do st.report.erased[{st.layer, st.frame}] += n
+	else do st.report.painted[{st.layer, st.frame}] += n
 	return nil
+}
+
+// A fill/erase/flip/copy whose region is empty after clipping is valid but almost always a mistake.
+empty_region :: proc(p: ^Parser, at: Token) {
+	w, h := p.st.spr.w, p.st.spr.h
+	msg := fmt.tprintf("line %d: copy found no opaque pixels in the region, or they land outside the %dx%d canvas: nothing changed", p.line, w, h) if at.text == "copy" else fmt.tprintf("line %d: %s region is empty (outside the %dx%d canvas?): nothing changed", p.line, at.text, w, h)
+	append(&p.st.report.warnings, msg)
 }
 
 put :: proc(p: ^Parser, at: Token, px: []raster.Pixel) -> Maybe(Error) {
@@ -591,7 +605,11 @@ put :: proc(p: ^Parser, at: Token, px: []raster.Pixel) -> Maybe(Error) {
 	case .No_Such_Layer, .No_Such_Frame: return fail(p, at, "no layer/frame selected")
 	case .Not_Paintable, .Background_Erase: return fail(p, at, "layer '%s' is a %v layer: it can't be painted", l.name, l.kind)
 	}
-	st.report.painted[{st.layer, st.frame}] += len(px)
+	empty := doc.transparent(st.spr)
+	n := 0
+	for q in px do if q.c != empty && q.x >= 0 && q.y >= 0 && q.x < st.spr.w && q.y < st.spr.h do n += 1
+	if n == 0 do empty_region(p, at)
+	else do st.report.painted[{st.layer, st.frame}] += n
 	return nil
 }
 
@@ -802,11 +820,13 @@ shape :: proc(p: ^Parser, name: Token, args: []Arg) -> (m: raster.Mask, err: May
 		too_many(p, name, args, 5) or_return
 		if len(args) == 5 && !flag(args, 4, "hollow") do return m, fail(p, args[4].tok, "%s: the 5th argument can only be `hollow`", name.text)
 		filled := !flag(args, 4, "hollow")
+		if v[2] < 0 || v[3] < 0 do return m, fail(p, name, "%s: width and height can't be negative, got %d x %d", name.text, v[2], v[3])
 		if name.text == "rect" do raster.rect(m, v[0], v[1], v[2], v[3], filled)
 		else do raster.ellipse(m, v[0], v[1], v[2], v[3], filled)
 	case "circle":
 		v := nums(p, name, args, 3, "(cx, cy, r[, hollow])") or_return
 		too_many(p, name, args, 4) or_return
+		if v[2] < 0 do return m, fail(p, name, "circle: radius can't be negative, got %d", v[2])
 		raster.circle(m, v[0], v[1], v[2], !flag(args, 3, "hollow"))
 	case "line", "poly":
 		min_pts := 2 if name.text == "line" else 3
@@ -908,4 +928,20 @@ BLEND_NAMES :: []string {
 blend_by_name :: proc(s: string) -> (view.Blend, bool) {
 	for n, i in BLEND_NAMES do if n == s do return view.Blend(i), true
 	return .Normal, false
+}
+
+// "OK 3 statements; body f0: 120 px; shade f0: 12 px erased", layers and frames in order.
+summary :: proc(spr: ^doc.Sprite, r: ^Report, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	fmt.sbprintf(&b, "OK %d statement%s", r.statements, "" if r.statements == 1 else "s")
+	keys := make([dynamic][2]int, context.temp_allocator)
+	for k in r.painted do append(&keys, k)
+	for k in r.erased do if k not_in r.painted do append(&keys, k)
+	slice.sort_by(keys[:], proc(a, b: [2]int) -> bool {return a[0] < b[0] || (a[0] == b[0] && a[1] < b[1])})
+	for k in keys {
+		fmt.sbprintf(&b, "; %s f%d:", spr.layers[k[0]].name, k[1])
+		if n, ok := r.painted[k]; ok do fmt.sbprintf(&b, " %d px", n)
+		if n, ok := r.erased[k]; ok do fmt.sbprintf(&b, "%s %d px erased", "" if k not_in r.painted else ",", n)
+	}
+	return strings.to_string(b)
 }

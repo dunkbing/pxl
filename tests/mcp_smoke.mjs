@@ -1,7 +1,7 @@
 // End-to-end check of `pxl mcp`: node tests/mcp_smoke.mjs (after odin build src -out:pxl)
 // Talks JSON-RPC over stdio like an agent would, in a scratch workspace.
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -45,6 +45,16 @@ let r = await tool("eval", { file: "blob.aseprite", code: "sprite 8 8\nball = ci
 assert.equal(r.error, false, r.text);
 assert.match(r.text, /OK 4 statements/);
 assert.match(r.text, /c=#00e436\[12\]/);
+
+// bare grids: rows only, the same rows as the full grid
+r = await tool("look", { file: "blob.aseprite", bare: true });
+assert.equal(r.error, false, r.text);
+assert.doesNotMatch(r.text, /=#/);
+assert.equal(r.text.trim().split("\n").length, 8);
+r = await tool("eval", { file: "blob.aseprite", code: "fill rect(0,0,1,1) c\nerase rect(0,0,1,1)", bare: true });
+assert.equal(r.error, false, r.text);
+assert.match(r.text, /Layer 1 f0: 1 px, 1 px erased/);
+assert.doesNotMatch(r.text, /=#/);
 
 // regions persist across calls within a session
 r = await tool("eval", { file: "blob.aseprite", code: "fill ball - shift(ball, -2, -2) 3" });
@@ -97,6 +107,23 @@ assert.match(r.text, /outside the workspace/);
 r = await tool("export", { file: "blob.aseprite", out: resolve(ws, "..", "escape.gif") });
 assert.equal(r.error, true);
 assert.match(r.text, /outside the workspace/);
+
+// a symlink inside the workspace can't lead out of it (creating links needs extra rights on Windows)
+if (process.platform !== "win32") {
+  const outside = mkdtempSync(join(tmpdir(), "pxl-outside-"));
+  symlinkSync(outside, join(ws, "out"));
+  for (const [name, args] of [
+    ["eval", { file: "out/x.aseprite", code: "sprite 4 4" }],
+    ["export", { file: "blob.aseprite", out: "out/x.gif" }],
+    ["look", { file: "out/x.aseprite" }],
+    ["tx", { file: "out/x.aseprite", op: "list" }],
+  ]) {
+    r = await tool(name, args);
+    assert.equal(r.error, true, r.text);
+    assert.match(r.text, /symlink out/);
+  }
+  assert.equal(existsSync(join(outside, "x.aseprite")) || existsSync(join(outside, "x.gif")), false);
+}
 
 proc.stdin.end();
 console.log("mcp smoke: all checks passed");

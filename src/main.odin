@@ -11,8 +11,13 @@ import "mcp"
 import "raster"
 import "view"
 
+// Odin's core library changes between monthly releases; fail with the reason instead of API errors.
+REQUIRED_ODIN :: "dev-2026-12"
+#assert(ODIN_VERSION == REQUIRED_ODIN, "pxl builds with Odin dev-2026-12 only (see README); run `odin version` to see yours")
+
 USAGE :: `usage:
-  pxl mcp                           MCP server on stdio (tools: eval, look, tx, export)
+  pxl mcp [folder]                  MCP server on stdio (tools: eval, look, tx, export);
+                                    files must stay inside folder (default: the current one)
   pxl spec                          the drawing language reference
   pxl eval <file.aseprite> [script|-] [--look] [--frame N]
                                     run a pxl script (stdin if no script) and save;
@@ -30,7 +35,11 @@ USAGE :: `usage:
 
 main :: proc() {
 	args := os.args
-	if len(args) == 2 && args[1] == "mcp" {
+	if (len(args) == 2 || len(args) == 3) && args[1] == "mcp" {
+		// the workspace is the current folder, or the one given (for clients that can't set it)
+		if len(args) == 3 {
+			if err := os.change_directory(args[2]); err != nil do fail("%s: %v", args[2], err)
+		}
 		mcp.serve()
 		return
 	}
@@ -128,8 +137,7 @@ eval :: proc(path: string, args: []string) {
 	save(path, &spr)
 
 	r := st.report
-	fmt.printf("OK %d statements", r.statements)
-	for key, n in r.painted do fmt.printf("; %s f%d: %d px", spr.layers[key[0]].name, key[1], n)
+	fmt.print(lang.summary(&spr, &r))
 	if len(r.regions) > 0 do fmt.printf("; regions: %s", strings.join(r.regions[:], " "))
 	fmt.println()
 	for w in r.warnings do fmt.println("warning:", w)

@@ -102,12 +102,13 @@ handle :: proc(line: string) {
 	}
 }
 
-INSTRUCTIONS :: `pxl edits .aseprite files headlessly. Loop: eval a small batch -> read the grid it returns -> fix. Rows of the grid are valid input for a grid block (same keys). Files stay compatible with Aseprite; if the user edits a file in Aseprite, pxl reloads it on the next call.`
+INSTRUCTIONS :: `pxl edits .aseprite files headlessly. Loop: eval a small batch -> read the grid it returns -> fix (bare: true once you know the keys). Rows of the grid are valid input for a grid block (same keys). Files stay compatible with Aseprite; if the user edits a file in Aseprite, pxl reloads it on the next call.
+Craft (what makes pixel art look AI-made): 4-16 colours as hue-shifted ramps; one light direction everywhere; shade away from the light (R - shift(R,-2,-2)), never darken every edge (pillow shading); 1 px outlines with even steps and no L-shaped doubles; centre symmetric parts on one column (odd widths on an odd circle); no lone pixels except deliberate highlights; texture in 2-4 px clusters; no anti-aliasing on the outer edge; dither only large areas. Check the silhouette with look mode png.`
 
 tools_json :: proc() -> string {
 	return strings.join(strings.split_lines(fmt.tprintf(`[
-{{"name":"eval","description":%s,"inputSchema":{{"type":"object","properties":{{"file":{{"type":"string","description":"path to a .aseprite file (created if missing; the script must then start with sprite)"}},"code":{{"type":"string"}},"look":{{"type":"boolean","description":"reply with the frame as a text grid (default true)"}}}},"required":["file","code"]}}}},
-{{"name":"look","description":"See a sprite. mode grid: text, one key per pixel, with rulers and a legend (cheap, exact). png: an image (scale defaults to fit ~256px). strip: every frame side by side as an image.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"mode":{{"type":"string","enum":["grid","png","strip"]}},"frame":{{"type":"integer"}},"layer":{{"type":"string"}},"scale":{{"type":"integer"}}}},"required":["file"]}}}},
+{{"name":"eval","description":%s,"inputSchema":{{"type":"object","properties":{{"file":{{"type":"string","description":"path to a .aseprite file (created if missing; the script must then start with sprite)"}},"code":{{"type":"string"}},"look":{{"type":"boolean","description":"reply with the frame as a text grid (default true)"}},"bare":{{"type":"boolean","description":"grid rows only, no rulers or legend: ~30%% fewer tokens; use once you know the keys"}}}},"required":["file","code"]}}}},
+{{"name":"look","description":"See a sprite. mode grid: text, one key per pixel, with rulers and a legend (cheap, exact). png: an image (scale defaults to fit ~256px). strip: every frame side by side as an image.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"mode":{{"type":"string","enum":["grid","png","strip"]}},"frame":{{"type":"integer"}},"layer":{{"type":"string"}},"scale":{{"type":"integer"}},"bare":{{"type":"boolean","description":"grid mode: rows only, no rulers or legend (~30%% fewer tokens; rows paste straight into a grid block)"}}}},"required":["file"]}}}},
 {{"name":"tx","description":"Snapshots. undo: revert the last eval. snap: save a named snapshot. restore: go back to one. list: show them.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"op":{{"type":"string","enum":["undo","snap","restore","list"]}},"tag":{{"type":"string"}}}},"required":["file","op"]}}}},
 {{"name":"export","description":"Write game-ready files. .gif: animation. .png: the image, or a horizontal sheet plus an Aseprite-style .json atlas when there are several frames.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"out":{{"type":"string"}},"scale":{{"type":"integer"}}}},"required":["file","out"]}}}}
 ]`, jstr("Run a pxl script on a sprite: atomic (any error changes nothing), saves the file, replies with what changed and the current frame as a grid.\n" + lang.SPEC)), context.temp_allocator), "", context.temp_allocator)
@@ -125,6 +126,11 @@ image :: proc(caption: string, png: []u8) -> string {
 str_arg :: proc(args: json.Object, key: string) -> (string, bool) {
 	s, ok := args[key].(json.String)
 	return string(s), ok
+}
+
+bool_arg :: proc(args: json.Object, key: string) -> bool {
+	v, _ := args[key].(json.Boolean)
+	return bool(v)
 }
 
 int_arg :: proc(args: json.Object, key: string, default: int) -> int {
@@ -157,6 +163,9 @@ call :: proc(name: string, args: json.Object) -> (content: string, is_error: boo
 		if !s.exists do return text("nothing to export: the file doesn't exist yet"), true
 		abs_out, perr := resolve(out)
 		if perr != "" do return text(perr), true
+		if strings.has_suffix(abs_out, ".png") { // a sheet also writes a .json atlas next to it
+			if _, jerr := resolve(strings.concatenate({strings.trim_suffix(abs_out, ".png"), ".json"}, context.temp_allocator)); jerr != "" do return text(jerr), true
+		}
 		scale := int_arg(args, "scale", 1)
 		if msg := export_file(&s.spr, abs_out, scale); msg != "" do return text(msg), true
 		return text(fmt.tprintf("wrote %s (%d frames, scale %d)", out, len(s.spr.frames), scale)), false
@@ -174,7 +183,24 @@ resolve :: proc(path: string) -> (string, string) {
 	if p != root && !strings.has_prefix(p, prefix) {
 		return "", fmt.tprintf("%s is outside the workspace (%s)", path, root)
 	}
+	if link := symlink_in(p); link != "" {
+		return "", fmt.tprintf("%s goes through the symlink %s, which could lead outside the workspace: use the real path", path, link)
+	}
 	return strings.clone(p), ""
+}
+
+// The first part of p below root that is a symlink, or "". Text checks can't see where a link
+// points, so links are refused rather than followed (root itself may be one, e.g. /tmp on macOS).
+symlink_in :: proc(p: string) -> string {
+	cur := root
+	for part in strings.split(strings.trim_prefix(p, root), filepath.SEPARATOR_STRING, context.temp_allocator) {
+		if part == "" do continue
+		cur, _ = filepath.join({cur, part}, context.temp_allocator)
+		fi, err := os.lstat(cur, context.temp_allocator)
+		if err != nil do break // the rest doesn't exist yet, so it can't be a link
+		if fi.type == .Symlink do return strings.trim_prefix(strings.trim_prefix(cur, root), filepath.SEPARATOR_STRING)
+	}
+	return ""
 }
 
 session :: proc(file: string) -> (^Session, string) {
@@ -210,7 +236,9 @@ top_layer :: proc(spr: ^doc.Sprite) -> int {
 
 save :: proc(s: ^Session) -> string {
 	if !s.backed_up && s.saved != nil {
-		if err := os.write_entire_file(strings.concatenate({s.path, ".bak"}, context.temp_allocator), s.saved); err != nil do return fmt.tprintf("can't write %s.bak: %v", s.path, err)
+		bak := strings.concatenate({s.path, ".bak"}, context.temp_allocator)
+		if link := symlink_in(bak); link != "" do return fmt.tprintf("%s is a symlink: not writing the backup through it", link)
+		if err := os.write_entire_file(bak, s.saved); err != nil do return fmt.tprintf("can't write %s.bak: %v", s.path, err)
 	}
 	s.backed_up = true
 	data := ase.write(&s.spr)
@@ -246,8 +274,7 @@ eval :: proc(s: ^Session, code: string, args: json.Object, note: string) -> (str
 	b := strings.builder_make(context.temp_allocator)
 	strings.write_string(&b, note)
 	r := st.report
-	fmt.sbprintf(&b, "OK %d statements", r.statements)
-	for key, n in r.painted do fmt.sbprintf(&b, "; %s f%d: %d px", s.spr.layers[key[0]].name, key[1], n)
+	strings.write_string(&b, lang.summary(&s.spr, &r))
 	fmt.sbprintf(&b, "\nnow on layer '%s', frame %d of %d", s.spr.layers[s.layer].name, s.frame, len(s.spr.frames))
 	if len(s.regions) > 0 {
 		names := make([dynamic]string, context.temp_allocator)
@@ -261,7 +288,7 @@ eval :: proc(s: ^Session, code: string, args: json.Object, note: string) -> (str
 	if v, ok := args["look"].(json.Boolean); ok do want_look = bool(v)
 	if want_look {
 		if s.spr.w <= GRID_MAX && s.spr.h <= GRID_MAX {
-			strings.write_string(&b, view.grid(&s.spr, view.composite(&s.spr, s.frame)))
+			strings.write_string(&b, view.grid(&s.spr, view.composite(&s.spr, s.frame), bare = bool_arg(args, "bare")))
 		} else {
 			strings.write_string(&b, "(sprite larger than 64x64: use look with a png)\n")
 		}
@@ -292,7 +319,7 @@ look :: proc(s: ^Session, args: json.Object, note: string) -> (string, bool) {
 		png := view.encode_png(rgba, w, h, scale)
 		return image(fmt.tprintf("%s%d frames, left to right, at %dx", note, len(spr.frames), scale), png), false
 	}
-	return text(strings.concatenate({note, view.grid(spr, view.composite(spr, frame, layer))}, context.temp_allocator)), false
+	return text(strings.concatenate({note, view.grid(spr, view.composite(spr, frame, layer), bare = bool_arg(args, "bare"))}, context.temp_allocator)), false
 }
 
 tx :: proc(s: ^Session, args: json.Object) -> (string, bool) {

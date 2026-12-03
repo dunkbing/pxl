@@ -1,0 +1,13 @@
+{
+  "name": "pxl",
+  "version": "0.1.0",
+  "description": "Draw and animate .aseprite pixel art with a script language: MCP tools (eval, look, tx, export) plus a pixel-art craft skill",
+  "author": { "name": "dunkbing" },
+  "homepage": "https://github.com/dunkbing/pxl",
+  "repository": "https://github.com/dunkbing/pxl",
+  "keywords": ["pixel-art", "aseprite", "sprites", "gamedev", "mcp"],
+  "skills": "./skills/",
+  "mcpServers": {
+    "pxl": { "command": "pxl", "args": ["mcp"] }
+  }
+}

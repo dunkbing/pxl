@@ -135,3 +135,39 @@ fill bayer(rect(2, 0, 2, 2), 8) 1
 	testing.expect(t, int(lo[0]) + int(lo[1]) + int(lo[2]) > 100, "dark end isn't near-black")
 	testing.expect(t, int(hi[0]) + int(hi[1]) + int(hi[2]) < 700, "light end isn't near-white")
 }
+
+@(test)
+report_counts_and_warnings :: proc(t: ^testing.T) {
+	arena: vmem.Arena
+	context.allocator = vmem.arena_allocator(&arena)
+	defer vmem.arena_destroy(&arena)
+
+	spr: doc.Sprite
+	st := new_state(&spr)
+	err := run(&st, `
+sprite 8 8
+layer b
+fill rect(0, 0, 2, 2) 1
+layer a
+fill rect(0, 0, 3, 1) 1
+erase rect(0, 0, 1, 1)
+fill rect(20, 20, 4, 4) 1
+copy rect(6, 6, 2, 2) 1 1
+`)
+	testing.expectf(t, err == nil, "%v", err)
+	// layers in index order (b before a), erases apart from paints
+	testing.expect_value(t, summary(&spr, &st.report), "OK 8 statements; b f0: 4 px; a f0: 3 px, 1 px erased")
+	testing.expect_value(t, len(st.report.warnings), 2)
+	if len(st.report.warnings) == 2 {
+		testing.expect(t, strings.contains(st.report.warnings[0], "line 8: fill region is empty"))
+		testing.expect(t, strings.contains(st.report.warnings[1], "line 9: copy found no opaque pixels"))
+	}
+
+	// negative sizes are errors that name the argument; nothing else runs
+	for src in ([]string{"sprite 4 4\nfill circle(1, 1, -2) 1\n", "sprite 4 4\nfill rect(0, 0, -1, 2) 1\n"}) {
+		s2: doc.Sprite
+		st2 := new_state(&s2)
+		e, failed := run(&st2, src).?
+		testing.expectf(t, failed && strings.contains(e.msg, "negative"), "%q: %v", src, e)
+	}
+}

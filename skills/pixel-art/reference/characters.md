@@ -29,6 +29,8 @@
 | 48+ / portraits | 3x3+: pupil, iris, lid |
 
 - Keep eyes at least 1 px apart. Side view shows one eye.
+- Keep a skin pixel between an eye and a dark brim, hood or mask edge; a dark eye touching
+  dark outline vanishes at 1x.
 - Expression lives in eye openness, brow slope and mouth shape, 1–3 px each.
 - At 16 px skip mouths, teeth and pupils unless essential. 2x2 eyes and helmet-shaped hair on
   a portrait are generated-art tells.

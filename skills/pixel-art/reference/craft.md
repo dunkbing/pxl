@@ -4,6 +4,17 @@ This guide draws on tutorials by Derek Yu, Pixel Joint's cure, saint11, Slynyrd,
 Jansson, and Lospec contributors. In the examples, `.` is transparent, `O` is outline,
 and `d m l h` mark dark, mid, light, and highlight tones.
 
+## What gives generated pixel art away
+
+Players and artists name a short list of faults (blogs and forums, Dec 2026). Some can't happen in pxl; the rest are choices.
+
+| Fault | In pxl |
+|---|---|
+| Mixed pixel sizes ("mixels"), blur, half-pixel edges, off-grid layout | impossible: one grid, palette keys, integer `--scale` |
+| Pillow shading, banding, jaggies, doubles, orphan pixels, noise, too many colours, light from several sides | possible: the sections below |
+
+The same faults are common in beginners' work, so fixing them is craft, not disguise.
+
 ## Readability
 
 - The subject must read at 1x in under a second. Test: imagine every non-`.` pixel in one
@@ -63,6 +74,8 @@ ddmmmmdd          mmmmmddd
 ```
 
 - Flat faces take one colour; round forms take a ramp along the curvature.
+- Build a shadow from the solid silhouette, not from one colour's region: holes in the region
+  (eyes, ear insides) cast their own small shadows and the form turns mottled.
 - Cast shadows are sharp; form shadows are softer.
 - Highlights are small and only on glossy materials. Not everything gets a highlight.
 - Optional: a bounce light (slightly lighter spot inside the shadow), a rim light from behind.
@@ -93,6 +106,8 @@ BANDED            BROKEN UP
 - Selective outline (selout): lighter outline on the lit side, darker on the shadow side;
   gives softness at 32 px+.
 - Remove internal outline pixels where parts touch, or the sprite reads as cut-out pieces.
+- Centre symmetric parts on the same column. A circle of radius r is 2r+1 px wide (odd); a neck
+  or cap on it must be odd-width with the same centre, or its outline doubles on one shoulder.
 - No outline: works for large, high-contrast forms; risky on busy backgrounds.
 
 ## Dithering

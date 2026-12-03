@@ -258,7 +258,7 @@ read_cel :: proc(c: ^Reader, mode: doc.Color_Mode) -> (cel: doc.Cel, ok: bool) {
 			out: [dynamic]u8
 			rest := take(c, len(c.data) - c.pos)
 			// max_output_size: a corrupt stream can't inflate past the image size
-			if deflate.inflate_zlib(&out, rest, size, size) != nil do return
+			if deflate.decompress_zlib(&out, rest, size, {max_output_size = size}) != nil do return
 			if len(out) != size do return
 			cel.image.pixels = out[:]
 		}

@@ -1,0 +1,14 @@
+{
+  "name": "pxl",
+  "owner": {
+    "name": "dunkbing"
+  },
+  "description": "pxl, a headless pixel-art editor for agents: MCP tools and a drawing skill",
+  "plugins": [
+    {
+      "name": "pxl",
+      "source": "./",
+      "description": "Draw and animate .aseprite pixel art: pxl MCP tools plus a pixel-art craft skill"
+    }
+  ]
+}
