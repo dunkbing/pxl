@@ -1,0 +1,79 @@
+// Skeleton walk, side view facing right: 32x32, 6 frames, light from the top left.
+// pxl 0.2.2: one def per part, one `pose` line per frame. Hip (16,22), shoulder (16,14),
+// feet on y=29. Far limbs sit behind the body in the shadow tone, near limbs in front, lit.
+sprite 32 32
+color k #1b1424                 // outline
+color d #3e3350                 // gaps between ribs, eye socket
+color a #857a8e                 // bone shadow (cool)
+color b #cbbf9e                 // bone base
+color c #f4eed4                 // bone light, near limbs
+color g #7ef2d0                 // eye glow
+layer far
+layer body
+layer near
+
+def torso bob
+  grid 11 (2+bob)
+    ...kkkkk.
+    ..kcccbbk
+    .kccbbbbbk
+    .kcbbbbbbk
+    .kcbbbbddk
+    .kbbbbbdgk
+    ..kbbbbbak
+    ...kbkbkbk
+    ...kaaaak
+    ....kkkk
+  end
+  grid 10 (12+bob)
+    .....kbk
+    ...kkcbbkk
+    ..kccbbbbak
+    ..kdddddddk
+    ..kcbbbbbak
+    ...kdddddk
+    ...kcbbbak
+    ....kkbkk
+    .....kbk
+    ....kcbbak
+    ...kcbbbbak
+    ....kkkkkk
+  end
+end
+
+// one bone chain: hip-knee-ankle-toe or shoulder-elbow-hand, outlined except over the body
+def leg dx lift bob col
+  bone = line(16, 22+bob, 17+dx/2, 26+bob-lift, 16+dx, 29-lift, 18+dx, 29-lift, thin)
+  fill outline(bone) - layer(body) k
+  fill bone col
+end
+def arm dx bob col
+  bone = line(16, 14+bob, 16+dx/2, 17+bob, 16+dx, 20+bob, thin)
+  fill outline(bone) - layer(body) k
+  fill bone col
+end
+
+// NX/FX: near/far foot offset from the hip and lift; BOB: body height; arms swing against the legs
+def pose fr ms nx nlift fx flift bob
+  frame fr dur=ms
+  layer body
+  erase all()
+  torso bob
+  layer far
+  erase all()
+  leg fx flift bob a
+  arm (0-fx) bob a
+  layer near
+  erase all()
+  leg nx nlift bob c
+  arm (0-nx) bob c
+end
+
+//   frame ms   near lift  far lift  bob
+pose 0    130   5   0     -5   0     0     // contact, near foot in front
+pose 1    100   2   0     -2   2     1     // down: weight on the near foot
+pose 2    110  -1   0      2   1    -1     // pass: far leg swings through
+pose 3    130  -5   0      5   0     0     // contact, far foot in front
+pose 4    100  -2   2      2   0     1     // down
+pose 5    110   2   1     -1   0    -1     // pass
+tag walk 0 5

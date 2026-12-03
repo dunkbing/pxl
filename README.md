@@ -8,18 +8,38 @@ One binary: a command-line tool and an MCP server.
 
 ## Why pxl
 
-- **Whole sprites, not single pixels.** One `eval` call draws a whole sprite. The 4-frame
-  animated potion in `demos/` is a 52-line script, saved in about 11 ms.
-- **Cheap on tokens.** 4 tools: the whole tool list, language reference included, is about 5.3 KB
-  (roughly 1,350 tokens). The agent reads its work back as text, not images: a 32x32 frame is about
-  1.4 KB as a grid with rulers, about 1 KB with `bare`. It asks for a PNG only when it needs one.
+An agent drawing pixel art needs three things: to change many pixels per call, to see the result
+cheaply, and to never wreck the file. pxl is built around those.
+
+| | **pxl** | Aseprite MCP server ([aseprite-mcp](https://github.com/diivi/aseprite-mcp)) | Image generator |
+|---|---|---|---|
+| Tools the agent loads | **4**, about **5.3 KB** (~1,300 tokens) | 123, about 104 KB (~26,000 tokens) | – |
+| One call draws | a whole sprite: the 6-frame skeleton below is 177 statements in one script | one shape, or a Lua script you write | a picture |
+| Time | **4 ms** for that whole skeleton, process start included | ~50 ms per shape (Aseprite starts on every call) | not measured |
+| Reads its work back | in the same reply: the frame as a text grid (32x32 is ~1.3 KB, ~1 KB bare) | with a separate call (pixel rows or PNG) | as an image |
+| Output | real pixels on a palette, layers, frames, tags in `.aseprite` | `.aseprite` | an image that only looks pixelated: no grid, palette or frames |
+| Needs installed | nothing: one binary under 1 MB | Aseprite and Python | a model and an API key |
+
+Measured on an Apple M4 Mac on 2026-12-04: tool lists as the JSON from `tools/list` (tokens
+at ~4 bytes each), pxl times as the median of 20 CLI runs, aseprite-mcp times over MCP after the
+first call (the first took 271 ms).
+
+- **Whole sprites, not single pixels.** A script draws shapes, regions and pasted grid rows on any
+  layer and frame. `def`, `let` and `for` make a 6-frame walk 69 lines (see below); the 4-frame
+  potion in `demos/` is 52 lines and saves in under 3 ms.
+- **Cheap on tokens.** The whole tool list, language reference included, is about 1,300 tokens, and
+  every `eval` reply already contains the result. Text grids are exact (one key per pixel), so the
+  agent checks coordinates instead of guessing from an image. It asks for a PNG only when it needs
+  one.
 - **Mistakes cost nothing.** A script either applies completely or not at all. Errors give the
   line, the column and a suggestion (`unknown region 'haed' (did you mean 'head'?)`). Undo and
   snapshots come built in.
 - **Real Aseprite files.** No Aseprite install needed, and you can still open and edit every file
   in Aseprite. Round trips are tested against Aseprite itself, and layer blending matches
   Aseprite's own export within 2/255 for all 19 blend modes.
-- **Lightweight.** One binary under 1 MB, no runtime, no dependencies.
+- **Craft built in.** The pixel-art skill (palettes, shading, outlines, animation timing) ships in
+  the binary for every agent, and the checks agents need are one flag away: onion skins, frame
+  strips, per-frame bounds to keep feet on the ground.
 
 ## Same brief, three agents
 
@@ -32,6 +52,12 @@ sprite exactly.
 | ![Skeleton walk by Claude Code](demos/skeleton-claude.gif) | ![Skeleton walk by Codex](demos/skeleton-codex.gif) | ![Skeleton walk by Antigravity](demos/skeleton-antigravity.gif) |
 | 9 colours · ~15 evals · ~2 min | 9 colours · 5 evals · ~3 min | 12 colours · 7 evals · ~11 min |
 | [script](demos/skeleton-claude.pxl) | [script](demos/skeleton-codex.pxl) | [script](demos/skeleton-antigravity.pxl) |
+
+The same brief redrawn with v0.2.2, where `def` turns each frame into one line
+(`pose 2 110 -1 0 2 1 -1`): 69 lines instead of 173, 6 colours,
+[script](demos/skeleton-claude-v022.pxl).
+
+![Skeleton walk redrawn with pxl 0.2.2](demos/skeleton-claude-v022.gif)
 
 ## Install
 
