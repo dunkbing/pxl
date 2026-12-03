@@ -1,0 +1,32 @@
+// A 2-frame slime: grid block-in, region shading, a multiply layer, frame copy.
+sprite 16 12 indexed
+color k #1b1630
+color g #8ccf63
+color G #4c8a44
+color w #fff6e0
+color d #2a5560
+color L #c8f08f
+
+layer body
+grid 0 2 mirror name=slime
+  ....kkkk
+  ..kkgggg
+  .kgggggg
+  kgwkgggg
+  kggggggg
+  kGgggggg
+  kGGggggg
+  .kkkkkkk
+end
+body = slime - color(k)
+fill rim(body, top_left) L
+
+layer shade blend=multiply opacity=200
+fill side(body, bottom_right) - rim(body, top_left) d
+
+frame 1 from 0 dur=150
+layer body
+move 0 1
+layer shade
+move 0 1
+tag idle 0 1 pingpong

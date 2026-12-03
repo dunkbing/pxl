@@ -1,0 +1,911 @@
+// The pxl drawing language. One statement per line, run top to bottom:
+//
+//   sprite 24 24 indexed          new sprite (only when the file doesn't exist)
+//   color g #8ccf63               bind key `g` to a palette colour (adds it if missing)
+//   layer body blend=multiply opacity=160 hidden    select (or create) a layer
+//   frame 1 from 0 dur=120        select frame 1, creating it as a copy of frame 0
+//   head = ellipse(4, 6, 16, 14)  name a region
+//   fill head & ~edge(head) g     paint a region with a key or #hex colour
+//   erase rect(0, 0, 2, 2)
+//   grid 4 2 mirror name=slime    text grid at (4,2); '.' leaves a pixel, '_' erases
+//     ..gg
+//     .gGG
+//   end
+//   ramp abcd #2a1a2e #ffe8a0     bind 4 keys to a hue-shifted ramp, dark to light
+//   ramp abcde #c0503a            ... or around a base colour (the middle key)
+//   flip head h                   mirror a region left-right (v: up-down)
+//   copy arm 5 0 from=body frame=0   stamp opaque pixels of a region, shifted
+//   move 0 -1                     shift this layer's cel in this frame
+//   tag idle 0 3 pingpong
+//
+// Regions combine left to right with & (and), | (or), - (minus); ~ inverts;
+// parentheses group. Shapes: rect ellipse circle line poly flood color layer all
+// outline edge side rim shift checker bayer. A statement either applies fully or the whole
+// script fails: the caller discards the sprite on error.
+package lang
+
+import "core:fmt"
+import "core:strconv"
+import "core:strings"
+import "../doc"
+import "../raster"
+import "../view"
+
+Error :: struct {
+	line, col: int,
+	msg:       string,
+}
+
+Report :: struct {
+	statements: int,
+	painted:    map[[2]int]int, // (layer, frame) -> pixels painted or erased
+	regions:    [dynamic]string,
+	warnings:   [dynamic]string,
+}
+
+State :: struct {
+	spr:          ^doc.Sprite,
+	has_sprite:   bool, // false: the script must start with `sprite`
+	layer, frame: int,
+	regions:      map[string]raster.Mask,
+	report:       Report,
+}
+
+MAX_SIZE :: 1024
+
+COMMANDS :: []string{"sprite", "color", "ramp", "layer", "frame", "fill", "erase", "grid", "flip", "copy", "move", "tag"}
+SHAPES :: []string{"rect", "ellipse", "circle", "line", "poly", "flood", "color", "layer", "all", "outline", "edge", "side", "rim", "shift", "checker", "bayer"}
+DIRS :: []string{"left", "right", "top", "bottom", "top_left", "top_right", "bottom_left", "bottom_right"}
+
+// ---------------------------------------------------------------- tokens
+
+Token_Kind :: enum {
+	End,
+	Ident,
+	Number,
+	Hex, // #rrggbb or #rrggbbaa
+	String, // "quoted"
+	Punct,
+}
+
+Token :: struct {
+	kind: Token_Kind,
+	text: string,
+	col:  int, // 1-based
+}
+
+tokenize :: proc(line: string, line_no: int) -> (toks: [dynamic]Token, err: Maybe(Error)) {
+	toks = make([dynamic]Token, context.temp_allocator)
+	i := 0
+	for i < len(line) {
+		c := line[i]
+		start := i
+		switch {
+		case c == ' ' || c == '\t' || c == '\r':
+			i += 1
+			continue
+		case c == '/' && i + 1 < len(line) && line[i + 1] == '/':
+			return
+		case is_alpha(c):
+			for i < len(line) && (is_alpha(line[i]) || is_digit(line[i])) do i += 1
+			append(&toks, Token{.Ident, line[start:i], start + 1})
+		case is_digit(c):
+			for i < len(line) && is_digit(line[i]) do i += 1
+			append(&toks, Token{.Number, line[start:i], start + 1})
+		case c == '#' && i + 1 < len(line) && is_hex(line[i + 1]):
+			i += 1
+			for i < len(line) && is_hex(line[i]) do i += 1
+			n := i - start - 1
+			if n != 6 && n != 8 do return toks, Error{line_no, start + 1, fmt.tprintf("colour %s: use #rrggbb or #rrggbbaa", line[start:i])}
+			append(&toks, Token{.Hex, line[start:i], start + 1})
+		case c == '"':
+			i += 1
+			for i < len(line) && line[i] != '"' do i += 1
+			if i >= len(line) do return toks, Error{line_no, start + 1, "unclosed string"}
+			i += 1
+			append(&toks, Token{.String, line[start + 1:i - 1], start + 1})
+		case:
+			i += 1
+			append(&toks, Token{.Punct, line[start:i], start + 1})
+		}
+	}
+	return
+}
+
+is_alpha :: proc(c: u8) -> bool {return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'}
+is_digit :: proc(c: u8) -> bool {return c >= '0' && c <= '9'}
+is_hex :: proc(c: u8) -> bool {return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')}
+
+// ---------------------------------------------------------------- run
+
+// Runs `src` against `st`. On error the sprite is half-edited: discard it.
+run :: proc(st: ^State, src: string) -> (err: Maybe(Error)) {
+	if st.regions == nil do st.regions = make(map[string]raster.Mask)
+	lines := strings.split_lines(src, context.temp_allocator)
+	for i := 0; i < len(lines); i += 1 {
+		toks := tokenize(lines[i], i + 1) or_return
+		if len(toks) == 0 do continue
+		p := Parser{toks = toks[:], line = i + 1, st = st}
+		if p.toks[0].kind == .Ident && p.toks[0].text == "grid" {
+			end := i + 1
+			for end < len(lines) && strings.trim_space(lines[end]) != "end" do end += 1
+			if end >= len(lines) do return fail(&p, p.toks[0], "grid has no closing `end` line")
+			statement_grid(&p, lines[i + 1:end], i + 2) or_return
+			i = end
+		} else {
+			statement(&p) or_return
+		}
+		st.report.statements += 1
+	}
+	return nil
+}
+
+Parser :: struct {
+	toks: []Token,
+	pos:  int,
+	line: int,
+	st:   ^State,
+}
+
+peek :: proc(p: ^Parser, ahead := 0) -> Token {
+	i := p.pos + ahead
+	if i < len(p.toks) do return p.toks[i]
+	col := 1
+	if len(p.toks) > 0 do col = p.toks[len(p.toks) - 1].col + len(p.toks[len(p.toks) - 1].text)
+	return Token{.End, "", col}
+}
+
+next :: proc(p: ^Parser) -> Token {
+	t := peek(p)
+	if p.pos < len(p.toks) do p.pos += 1
+	return t
+}
+
+is_punct :: proc(t: Token, s: string) -> bool {
+	return t.kind == .Punct && t.text == s
+}
+
+fail :: proc(p: ^Parser, at: Token, format: string, args: ..any) -> Maybe(Error) {
+	return Error{p.line, at.col, fmt.tprintf(format, ..args)}
+}
+
+expect_int :: proc(p: ^Parser, what: string) -> (n: int, err: Maybe(Error)) {
+	neg := false
+	t := next(p)
+	if is_punct(t, "-") {
+		neg = true
+		t = next(p)
+	}
+	if t.kind != .Number do return 0, fail(p, t, "expected %s (a number), got %s", what, describe(t))
+	v, _ := strconv.parse_int(t.text, 10)
+	return -v if neg else v, nil
+}
+
+expect_end :: proc(p: ^Parser) -> Maybe(Error) {
+	if t := peek(p); t.kind != .End do return fail(p, t, "unexpected %s", describe(t))
+	return nil
+}
+
+describe :: proc(t: Token) -> string {
+	switch t.kind {
+	case .End: return "end of line"
+	case .String: return fmt.tprintf("\"%s\"", t.text)
+	case .Ident, .Number, .Hex, .Punct:
+	}
+	return fmt.tprintf("'%s'", t.text)
+}
+
+// Name-ish token: identifier, quoted string or number (layer "Layer 1", tag 3).
+expect_name :: proc(p: ^Parser, what: string) -> (string, Maybe(Error)) {
+	t := next(p)
+	if t.kind != .Ident && t.kind != .String && t.kind != .Number do return "", fail(p, t, "expected %s, got %s", what, describe(t))
+	return t.text, nil
+}
+
+did_you_mean :: proc(word: string, options: []string) -> string {
+	best, best_d := "", 3
+	for o in options {
+		d := strings.levenshtein_distance(word, o, context.temp_allocator)
+		if d < best_d do best, best_d = o, d
+	}
+	return fmt.tprintf(" (did you mean '%s'?)", best) if best != "" else ""
+}
+
+// ---------------------------------------------------------------- statements
+
+statement :: proc(p: ^Parser) -> Maybe(Error) {
+	st := p.st
+	head := peek(p)
+	if head.kind == .Ident && is_punct(peek(p, 1), "=") {
+		if !st.has_sprite do return no_sprite(p, head)
+		p.pos += 2
+		m := parse_expr(p) or_return
+		expect_end(p) or_return
+		key := head.text
+		if key not_in st.regions {
+			key = strings.clone(key)
+			append(&st.report.regions, key)
+		}
+		st.regions[key] = m
+		return nil
+	}
+	if head.kind != .Ident do return fail(p, head, "expected a statement, got %s", describe(head))
+	next(p)
+	if head.text == "sprite" do return statement_sprite(p, head)
+	if !st.has_sprite do return no_sprite(p, head)
+
+	switch head.text {
+	case "color":
+		key_tok := next(p)
+		key := key_char(key_tok)
+		if key == 0 do return fail(p, key_tok, "expected a key: one of %s", doc.KEYS)
+		hex := next(p)
+		if hex.kind != .Hex do return fail(p, hex, "expected a #rrggbb colour, got %s", describe(hex))
+		expect_end(p) or_return
+		return bind_key(p, key_tok, key, parse_hex(hex.text))
+
+	case "layer":
+		name := expect_name(p, "a layer name") or_return
+		idx, found := doc.find_layer(st.spr, name)
+		if !found {
+			append(&st.spr.layers, doc.Layer{name = strings.clone(name), flags = doc.LAYER_VISIBLE | doc.LAYER_EDITABLE, opacity = 255})
+			idx = len(st.spr.layers) - 1
+		}
+		l := &st.spr.layers[idx]
+		for peek(p).kind != .End {
+			opt := next(p)
+			switch {
+			case opt.text == "hidden": l.flags &~= doc.LAYER_VISIBLE
+			case opt.text == "visible": l.flags |= doc.LAYER_VISIBLE
+			case opt.text == "blend" && is_punct(peek(p), "="):
+				next(p)
+				mode := next(p)
+				b, ok := blend_by_name(mode.text)
+				if !ok do return fail(p, mode, "unknown blend mode '%s'%s", mode.text, did_you_mean(mode.text, BLEND_NAMES))
+				l.blend = u16(b)
+			case opt.text == "opacity" && is_punct(peek(p), "="):
+				next(p)
+				v := expect_int(p, "opacity") or_return
+				if v < 0 || v > 255 do return fail(p, opt, "opacity must be 0..255")
+				l.opacity = u8(v)
+			case:
+				return fail(p, opt, "unknown layer option %s: use blend=MODE, opacity=N, hidden, visible", describe(opt))
+			}
+		}
+		st.layer = idx
+		return nil
+
+	case "frame":
+		at := peek(p)
+		n := expect_int(p, "a frame number") or_return
+		nframes := len(st.spr.frames)
+		if n < 0 || n > nframes do return fail(p, at, "frame %d: the sprite has %d frames (0..%d), so the next new one is %d", n, nframes, nframes - 1, nframes)
+		src := -1
+		dur := -1
+		for peek(p).kind != .End {
+			opt := next(p)
+			switch {
+			case opt.text == "from":
+				src_at := peek(p)
+				src = expect_int(p, "a frame to copy") or_return
+				if src < 0 || src >= nframes do return fail(p, src_at, "frame %d doesn't exist", src)
+				if n < nframes do return fail(p, opt, "`from` only applies when creating a frame (next new one is %d)", nframes)
+			case opt.text == "dur" && is_punct(peek(p), "="):
+				next(p)
+				dur = expect_int(p, "a duration in ms") or_return
+				if dur <= 0 || dur > 65535 do return fail(p, opt, "dur must be 1..65535 ms")
+			case:
+				return fail(p, opt, "unknown frame option %s: use from N, dur=MS", describe(opt))
+			}
+		}
+		if n == nframes {
+			fr := doc.Frame{duration = 100}
+			if src >= 0 do fr = copy_frame(st.spr, src)
+			append(&st.spr.frames, fr)
+		}
+		if dur > 0 do st.spr.frames[n].duration = u16(dur)
+		st.frame = n
+		return nil
+
+	case "fill", "erase":
+		m := parse_expr(p) or_return
+		c: doc.Color
+		erase := head.text == "erase"
+		if !erase {
+			ct := next(p)
+			c = resolve_color(p, ct) or_return
+		}
+		expect_end(p) or_return
+		return paint(p, head, m, c, erase)
+
+	case "ramp":
+		// ramp KEYS #dark #light   or   ramp KEYS #base (base in the middle)
+		kt := next(p)
+		if kt.kind != .Ident && kt.kind != .Number && kt.kind != .String do return fail(p, kt, "expected the ramp's keys, dark to light, e.g. `ramp abcd #2a1a2e #ffe8a0`")
+		keys := kt.text
+		if len(keys) < 2 || len(keys) > 16 do return fail(p, kt, "a ramp needs 2..16 keys, got %d", len(keys))
+		for i in 0 ..< len(keys) {
+			if !doc.is_key_char(keys[i]) do return fail(p, kt, "'%c' can't be a key", keys[i])
+			for j in 0 ..< i do if keys[j] == keys[i] do return fail(p, kt, "key '%c' appears twice", keys[i])
+		}
+		a := next(p)
+		if a.kind != .Hex do return fail(p, a, "expected a #rrggbb colour, got %s", describe(a))
+		colors := make([][4]u8, len(keys), context.temp_allocator)
+		if b := peek(p); b.kind == .Hex {
+			next(p)
+			ramp_between(parse_hex(a.text), parse_hex(b.text), len(keys), colors)
+		} else {
+			ramp_around(parse_hex(a.text), len(keys), colors)
+		}
+		expect_end(p) or_return
+		for i in 0 ..< len(keys) do bind_key(p, kt, keys[i], colors[i]) or_return
+		return nil
+
+	case "flip":
+		m := parse_expr(p) or_return
+		axis := next(p)
+		if axis.text != "h" && axis.text != "v" do return fail(p, axis, "flip needs h (left-right) or v (up-down)")
+		expect_end(p) or_return
+		bx, by, bw, bh, any := raster.bbox(m)
+		if !any do return nil
+		px := make([dynamic]raster.Pixel, context.temp_allocator)
+		empty := doc.transparent(st.spr)
+		for y in 0 ..< st.spr.h do for x in 0 ..< st.spr.w do if raster.get(m, x, y) do append(&px, raster.Pixel{x, y, empty})
+		for y in 0 ..< st.spr.h do for x in 0 ..< st.spr.w {
+			if !raster.get(m, x, y) do continue
+			tx, ty := x, y
+			if axis.text == "h" do tx = bx + bx + bw - 1 - x
+			else do ty = by + by + bh - 1 - y
+			append(&px, raster.Pixel{tx, ty, doc.pixel_at(st.spr, st.layer, st.frame, x, y)})
+		}
+		return put(p, head, px[:])
+
+	case "copy":
+		// copy REGION DX DY [from=LAYER] [frame=N]: stamp the opaque pixels of the
+		// region (from this or another layer/frame) shifted by DX, DY
+		m := parse_expr(p) or_return
+		dx := expect_int(p, "dx") or_return
+		dy := expect_int(p, "dy") or_return
+		src_layer, src_frame := st.layer, st.frame
+		for peek(p).kind != .End {
+			opt := next(p)
+			if !is_punct(peek(p), "=") do return fail(p, opt, "unknown copy option %s: use from=LAYER, frame=N", describe(opt))
+			next(p)
+			switch opt.text {
+			case "from":
+				name := expect_name(p, "a layer name") or_return
+				li, ok := doc.find_layer(st.spr, name)
+				if !ok do return fail(p, opt, "no layer '%s'", name)
+				src_layer = li
+			case "frame":
+				f_at := peek(p)
+				src_frame = expect_int(p, "a frame") or_return
+				if src_frame < 0 || src_frame >= len(st.spr.frames) do return fail(p, f_at, "frame %d doesn't exist", src_frame)
+			case:
+				return fail(p, opt, "unknown copy option '%s': use from=LAYER, frame=N", opt.text)
+			}
+		}
+		expect_end(p) or_return
+		empty := doc.transparent(st.spr)
+		px := make([dynamic]raster.Pixel, context.temp_allocator)
+		for y in 0 ..< st.spr.h do for x in 0 ..< st.spr.w {
+			if !raster.get(m, x, y) do continue
+			c := doc.pixel_at(st.spr, src_layer, src_frame, x, y)
+			if c == empty || (st.spr.mode != .Indexed && doc.to_rgba(st.spr, c)[3] == 0) do continue
+			append(&px, raster.Pixel{x + dx, y + dy, c})
+		}
+		return put(p, head, px[:])
+
+	case "move":
+		dx := expect_int(p, "dx") or_return
+		dy := expect_int(p, "dy") or_return
+		expect_end(p) or_return
+		if cel := doc.get_cel(st.spr, st.layer, st.frame); cel != nil {
+			cel.x += dx
+			cel.y += dy
+		}
+		return nil
+
+	case "tag":
+		name := expect_name(p, "a tag name") or_return
+		from_at := peek(p)
+		from := expect_int(p, "first frame") or_return
+		to := expect_int(p, "last frame") or_return
+		if from < 0 || to < from || to >= len(st.spr.frames) do return fail(p, from_at, "tag frames %d..%d: the sprite has frames 0..%d", from, to, len(st.spr.frames) - 1)
+		dir := doc.Tag_Dir.Forward
+		if t := peek(p); t.kind == .Ident {
+			next(p)
+			switch t.text {
+			case "forward": dir = .Forward
+			case "reverse": dir = .Reverse
+			case "pingpong": dir = .Ping_Pong
+			case: return fail(p, t, "unknown direction '%s': forward, reverse or pingpong", t.text)
+			}
+		}
+		expect_end(p) or_return
+		for &t in st.spr.tags {
+			if t.name == name {
+				t.from, t.to, t.dir = u16(from), u16(to), dir
+				return nil
+			}
+		}
+		append(&st.spr.tags, doc.Tag{name = strings.clone(name), from = u16(from), to = u16(to), dir = dir})
+		return nil
+	}
+	return fail(p, head, "unknown statement '%s'%s", head.text, did_you_mean(head.text, COMMANDS))
+}
+
+no_sprite :: proc(p: ^Parser, at: Token) -> Maybe(Error) {
+	return fail(p, at, "no sprite yet: start the script with `sprite W H [indexed|rgba|gray]`")
+}
+
+statement_sprite :: proc(p: ^Parser, head: Token) -> Maybe(Error) {
+	st := p.st
+	if st.has_sprite do return fail(p, head, "`sprite` creates a new sprite, but one is already open (the file exists or `sprite` came earlier)")
+	w_at := peek(p)
+	w := expect_int(p, "width") or_return
+	h := expect_int(p, "height") or_return
+	if w < 1 || h < 1 || w > MAX_SIZE || h > MAX_SIZE do return fail(p, w_at, "size %dx%d: each side must be 1..%d", w, h, MAX_SIZE)
+	mode := doc.Color_Mode.Indexed
+	if t := peek(p); t.kind == .Ident {
+		next(p)
+		switch t.text {
+		case "indexed": mode = .Indexed
+		case "rgba", "rgb": mode = .RGBA
+		case "gray", "grayscale": mode = .Grayscale
+		case: return fail(p, t, "unknown colour mode '%s': indexed, rgba or gray", t.text)
+		}
+	}
+	expect_end(p) or_return
+	st.spr^ = doc.new_sprite(w, h, mode)
+	st.has_sprite = true
+	st.layer, st.frame = 0, 0
+	return nil
+}
+
+copy_frame :: proc(spr: ^doc.Sprite, src: int) -> doc.Frame {
+	from := spr.frames[src]
+	fr := doc.Frame{duration = from.duration}
+	for c in from.cels {
+		c := c
+		if c.kind == .Image do c.image.pixels = clone(c.image.pixels)
+		c.user_data = nil
+		append(&fr.cels, c)
+	}
+	return fr
+}
+
+clone :: proc(b: []u8) -> []u8 {
+	out := make([]u8, len(b))
+	copy(out, b)
+	return out
+}
+
+// `color k #hex`: give palette entry `#hex` the name `k`, adding the entry if
+// the palette doesn't have that colour yet. The name is saved in the file.
+bind_key :: proc(p: ^Parser, at: Token, key: u8, rgba: [4]u8) -> Maybe(Error) {
+	spr := p.st.spr
+	skip := int(spr.transparent_index) if spr.mode == .Indexed else -1
+	idx := -1
+	for e, i in spr.palette do if i != skip && e.rgba == rgba {
+		idx = i
+		break
+	}
+	if idx < 0 {
+		if len(spr.palette) >= 256 do return fail(p, at, "palette is full (256 colours); bind the key to an existing colour")
+		append(&spr.palette, doc.Palette_Entry{rgba = rgba})
+		spr.ncolors = u16(len(spr.palette))
+		idx = len(spr.palette) - 1
+	}
+	key_s := strings.clone(string([]u8{key}))
+	for &e, i in spr.palette { // a key names one entry only
+		if i != idx && e.has_name && e.name == key_s do e.has_name, e.name = false, ""
+	}
+	spr.palette[idx].has_name = true
+	spr.palette[idx].name = key_s
+	return nil
+}
+
+key_char :: proc(t: Token) -> u8 {
+	if (t.kind == .Ident || t.kind == .Number || t.kind == .Punct) && len(t.text) == 1 && doc.is_key_char(t.text[0]) do return t.text[0]
+	return 0
+}
+
+parse_hex :: proc(s: string) -> [4]u8 {
+	v, _ := strconv.parse_u64_of_base(s[1:], 16)
+	if len(s) == 7 do return {u8(v >> 16), u8(v >> 8), u8(v), 255}
+	return {u8(v >> 24), u8(v >> 16), u8(v >> 8), u8(v)}
+}
+
+// A key or #hex as a pixel value in the sprite's colour mode.
+resolve_color :: proc(p: ^Parser, t: Token) -> (c: doc.Color, err: Maybe(Error)) {
+	spr := p.st.spr
+	keys := doc.palette_keys(spr)
+	rgba: [4]u8
+	idx := -1
+	if t.kind == .Hex {
+		rgba = parse_hex(t.text)
+		if spr.mode == .Indexed {
+			skip := int(spr.transparent_index)
+			for e, i in spr.palette do if i != skip && e.rgba == rgba {
+				idx = i
+				break
+			}
+			if idx < 0 {
+				near := nearest(spr, rgba)
+				hint := ""
+				if k, ok := keys.key_of[near]; ok do hint = fmt.tprintf("; nearest is key '%c'", k)
+				pc := spr.palette[near].rgba
+				return c, fail(p, t, "%s is not in the palette%s (#%02x%02x%02x). Add it with `color KEY %s`", t.text, hint, pc[0], pc[1], pc[2], t.text)
+			}
+		}
+	} else {
+		k := key_char(t)
+		if k == 0 || keys.index_of[k] < 0 {
+			if t.kind == .End do return c, fail(p, t, "expected a colour: a palette key or #rrggbb")
+			return c, fail(p, t, "%s is not a palette key. Bind one with `color KEY #rrggbb`", describe(t))
+		}
+		idx = keys.index_of[k]
+		rgba = spr.palette[idx].rgba
+	}
+	switch spr.mode {
+	case .Indexed: return {u8(idx), 0, 0, 0}, nil
+	case .RGBA: return rgba, nil
+	case .Grayscale: return {u8((int(rgba[0]) * 299 + int(rgba[1]) * 587 + int(rgba[2]) * 114) / 1000), rgba[3], 0, 0}, nil
+	}
+	return
+}
+
+nearest :: proc(spr: ^doc.Sprite, rgba: [4]u8) -> int {
+	best, best_d := 0, max(int)
+	for e, i in spr.palette {
+		if spr.mode == .Indexed && i == int(spr.transparent_index) do continue
+		d := 0
+		for ch in 0 ..< 3 do d += (int(e.rgba[ch]) - int(rgba[ch])) * (int(e.rgba[ch]) - int(rgba[ch]))
+		if d < best_d do best, best_d = i, d
+	}
+	return best
+}
+
+paint :: proc(p: ^Parser, at: Token, m: raster.Mask, c: doc.Color, erase: bool) -> Maybe(Error) {
+	st := p.st
+	res := raster.erase(st.spr, st.layer, st.frame, m) if erase else raster.paint(st.spr, st.layer, st.frame, m, c)
+	l := st.spr.layers[st.layer]
+	switch res {
+	case .None:
+	case .No_Such_Layer, .No_Such_Frame: return fail(p, at, "no layer/frame selected")
+	case .Not_Paintable: return fail(p, at, "layer '%s' is a %v layer: it can't be painted (select another with `layer NAME`)", l.name, l.kind)
+	case .Background_Erase: return fail(p, at, "layer '%s' is the background: it has no transparency to erase to. Fill it with a colour instead", l.name)
+	}
+	n := 0
+	for v in m.bits do n += int(v)
+	st.report.painted[{st.layer, st.frame}] += n
+	return nil
+}
+
+put :: proc(p: ^Parser, at: Token, px: []raster.Pixel) -> Maybe(Error) {
+	st := p.st
+	l := st.spr.layers[st.layer]
+	switch raster.put_pixels(st.spr, st.layer, st.frame, px) {
+	case .None:
+	case .No_Such_Layer, .No_Such_Frame: return fail(p, at, "no layer/frame selected")
+	case .Not_Paintable, .Background_Erase: return fail(p, at, "layer '%s' is a %v layer: it can't be painted", l.name, l.kind)
+	}
+	st.report.painted[{st.layer, st.frame}] += len(px)
+	return nil
+}
+
+statement_grid :: proc(p: ^Parser, rows: []string, first_line: int) -> Maybe(Error) {
+	st := p.st
+	if !st.has_sprite do return no_sprite(p, p.toks[0])
+	next(p)
+	x0 := expect_int(p, "x") or_return
+	y0 := expect_int(p, "y") or_return
+	mirror := false
+	name := ""
+	for peek(p).kind != .End {
+		opt := next(p)
+		switch {
+		case opt.text == "mirror": mirror = true
+		case opt.text == "name" && is_punct(peek(p), "="):
+			next(p)
+			name = expect_name(p, "a region name") or_return
+		case: return fail(p, opt, "unknown grid option %s: use mirror, name=NAME", describe(opt))
+		}
+	}
+	keys := doc.palette_keys(st.spr)
+	masks := make(map[u8]raster.Mask, context.temp_allocator)
+	region := raster.make_mask(st.spr.w, st.spr.h)
+	width := -1
+	outside := 0
+	for raw, r in rows {
+		row := strings.trim_space(raw)
+		line := first_line + r
+		col0 := strings.index(raw, row) + 1
+		if mirror {
+			b := strings.builder_make(context.temp_allocator)
+			strings.write_string(&b, row)
+			for i := len(row) - 1; i >= 0; i -= 1 do strings.write_byte(&b, row[i])
+			row = strings.to_string(b)
+		}
+		if width < 0 do width = len(row)
+		if len(row) != width do return Error{line, col0, fmt.tprintf("grid row %d is %d wide, the first row is %d: every row must be the same width", r + 1, len(row), width)}
+		for x in 0 ..< len(row) {
+			ch := row[x]
+			if ch == '.' do continue
+			if ch != '_' && (!doc.is_key_char(ch) || keys.index_of[ch] < 0) {
+				return Error{line, col0 + (x if !mirror || x < width / 2 else width - 1 - x), fmt.tprintf("'%c' is not a palette key (use '.' to leave a pixel, '_' to erase, or bind it with `color %c #rrggbb`)", ch, ch)}
+			}
+			px, py := x0 + x, y0 + r
+			if px < 0 || py < 0 || px >= st.spr.w || py >= st.spr.h {
+				outside += 1
+				continue
+			}
+			if ch not_in masks do masks[ch] = raster.make_mask(st.spr.w, st.spr.h)
+			raster.set(masks[ch], px, py)
+			if ch != '_' do raster.set(region, px, py)
+		}
+	}
+	for ch, m in masks {
+		if ch == '_' {
+			paint(p, p.toks[0], m, {}, erase = true) or_return
+			continue
+		}
+		c := resolve_color(p, Token{.Ident, string([]u8{ch}), 1}) or_return
+		paint(p, p.toks[0], m, c, erase = false) or_return
+	}
+	if outside > 0 do append(&st.report.warnings, fmt.tprintf("line %d: %d grid pixels fall outside the %dx%d canvas", p.line, outside, st.spr.w, st.spr.h))
+	if name != "" {
+		key := name
+		if key not_in st.regions {
+			key = strings.clone(key)
+			append(&st.report.regions, key)
+		}
+		st.regions[key] = region
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- regions
+
+// expr := term (('&' | '|' | '-') term)*   left to right, no precedence
+parse_expr :: proc(p: ^Parser) -> (m: raster.Mask, err: Maybe(Error)) {
+	m = parse_term(p) or_return
+	for {
+		t := peek(p)
+		if !(is_punct(t, "&") || is_punct(t, "|") || is_punct(t, "-")) do return
+		next(p)
+		rhs := parse_term(p) or_return
+		switch t.text {
+		case "&": raster.intersect(m, rhs)
+		case "|": raster.add(m, rhs)
+		case "-": raster.subtract(m, rhs)
+		}
+	}
+}
+
+// term := '(' expr ')' | '~' term | NAME '(' args ')' | NAME
+parse_term :: proc(p: ^Parser) -> (m: raster.Mask, err: Maybe(Error)) {
+	t := next(p)
+	if is_punct(t, "(") {
+		m = parse_expr(p) or_return
+		if c := next(p); !is_punct(c, ")") do return m, fail(p, c, "expected ')', got %s", describe(c))
+		return
+	}
+	if is_punct(t, "~") {
+		m = parse_term(p) or_return
+		raster.invert(m)
+		return
+	}
+	if t.kind != .Ident do return m, fail(p, t, "expected a region or shape, got %s", describe(t))
+	if is_punct(peek(p), "(") do return call(p, t)
+	return region(p, t)
+}
+
+region :: proc(p: ^Parser, t: Token) -> (m: raster.Mask, err: Maybe(Error)) {
+	r, ok := p.st.regions[t.text]
+	if !ok {
+		names := make([dynamic]string, context.temp_allocator)
+		for k in p.st.regions do append(&names, k)
+		hint := did_you_mean(t.text, names[:])
+		if hint == "" && slice_has(SHAPES, t.text) do hint = fmt.tprintf(" (%s is a shape: write %s(...))", t.text, t.text)
+		if hint == "" do hint = " (regions only live within one script for now: define it in this script)"
+		return m, fail(p, t, "unknown region '%s'%s", t.text, hint)
+	}
+	m = raster.make_mask(r.w, r.h)
+	copy(m.bits, r.bits)
+	return
+}
+
+slice_has :: proc(s: []string, v: string) -> bool {
+	for x in s do if x == v do return true
+	return false
+}
+
+Arg :: struct {
+	tok:  Token,
+	num:  int,
+	is_num: bool,
+	word: string, // bare identifier, string or key character
+	mask: raster.Mask,
+	is_mask: bool,
+}
+
+call :: proc(p: ^Parser, name: Token) -> (m: raster.Mask, err: Maybe(Error)) {
+	next(p) // (
+	args := make([dynamic]Arg, context.temp_allocator)
+	for !is_punct(peek(p), ")") {
+		if len(args) > 0 {
+			if c := next(p); !is_punct(c, ",") do return m, fail(p, c, "expected ',' or ')', got %s", describe(c))
+		}
+		t := peek(p)
+		a := Arg{tok = t}
+		switch {
+		case t.kind == .Number || (is_punct(t, "-") && peek(p, 1).kind == .Number):
+			a.num = expect_int(p, "a number") or_return
+			a.is_num = true
+			if len(t.text) == 1 && t.kind == .Number do a.word = t.text // `color(1)`: a key
+		case (t.kind == .Ident || t.kind == .String || t.kind == .Punct || t.kind == .Hex) && (is_punct(peek(p, 1), ",") || is_punct(peek(p, 1), ")")) && !is_punct(t, "("):
+			next(p)
+			a.word = t.text
+		case t.kind == .End:
+			return m, fail(p, t, "missing ')'")
+		case:
+			a.mask = parse_expr(p) or_return
+			a.is_mask = true
+		}
+		append(&args, a)
+	}
+	next(p) // )
+	return shape(p, name, args[:])
+}
+
+shape :: proc(p: ^Parser, name: Token, args: []Arg) -> (m: raster.Mask, err: Maybe(Error)) {
+	st := p.st
+	w, h := st.spr.w, st.spr.h
+	m = raster.make_mask(w, h)
+
+	nums :: proc(p: ^Parser, name: Token, args: []Arg, n: int, sig: string) -> (v: [8]int, err: Maybe(Error)) {
+		if len(args) < n do return v, fail(p, name, "%s needs %d numbers: %s", name.text, n, sig)
+		for i in 0 ..< n {
+			if !args[i].is_num do return v, fail(p, args[i].tok, "%s: argument %d must be a number (%s)", name.text, i + 1, sig)
+			v[i] = args[i].num
+		}
+		return
+	}
+	flag :: proc(args: []Arg, at: int, word: string) -> bool {
+		return len(args) > at && args[at].word == word
+	}
+	mask_arg :: proc(p: ^Parser, name: Token, args: []Arg, i: int) -> (raster.Mask, Maybe(Error)) {
+		if i >= len(args) do return {}, fail(p, name, "%s needs a region", name.text)
+		a := args[i]
+		if a.is_mask do return a.mask, nil
+		if a.word != "" do return region(p, a.tok)
+		return {}, fail(p, a.tok, "%s: expected a region", name.text)
+	}
+	dir_arg :: proc(p: ^Parser, name: Token, args: []Arg, i: int) -> (string, Maybe(Error)) {
+		if i >= len(args) || !slice_has(DIRS, args[i].word) {
+			at := args[i].tok if i < len(args) else name
+			return "", fail(p, at, "%s: direction must be one of %v", name.text, DIRS)
+		}
+		return args[i].word, nil
+	}
+	too_many :: proc(p: ^Parser, name: Token, args: []Arg, max_n: int) -> Maybe(Error) {
+		if len(args) > max_n do return fail(p, args[max_n].tok, "%s takes at most %d arguments", name.text, max_n)
+		return nil
+	}
+
+	switch name.text {
+	case "rect", "ellipse":
+		sig := "(x, y, w, h[, hollow])"
+		v := nums(p, name, args, 4, sig) or_return
+		too_many(p, name, args, 5) or_return
+		if len(args) == 5 && !flag(args, 4, "hollow") do return m, fail(p, args[4].tok, "%s: the 5th argument can only be `hollow`", name.text)
+		filled := !flag(args, 4, "hollow")
+		if name.text == "rect" do raster.rect(m, v[0], v[1], v[2], v[3], filled)
+		else do raster.ellipse(m, v[0], v[1], v[2], v[3], filled)
+	case "circle":
+		v := nums(p, name, args, 3, "(cx, cy, r[, hollow])") or_return
+		too_many(p, name, args, 4) or_return
+		raster.circle(m, v[0], v[1], v[2], !flag(args, 3, "hollow"))
+	case "line", "poly":
+		min_pts := 2 if name.text == "line" else 3
+		if len(args) < min_pts * 2 || len(args) % 2 != 0 do return m, fail(p, name, "%s needs an even list of x, y numbers (at least %d points)", name.text, min_pts)
+		pts := make([][2]int, len(args) / 2, context.temp_allocator)
+		for &pt, i in pts {
+			for j in 0 ..< 2 do if !args[i * 2 + j].is_num do return m, fail(p, args[i * 2 + j].tok, "%s: expected a number", name.text)
+			pt = {args[i * 2].num, args[i * 2 + 1].num}
+		}
+		if name.text == "poly" do raster.polygon(m, pts)
+		else do for i in 0 ..< len(pts) - 1 do raster.line(m, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y)
+	case "flood":
+		v := nums(p, name, args, 2, "(x, y)") or_return
+		too_many(p, name, args, 2) or_return
+		m = raster.flood_layer(st.spr, st.layer, st.frame, v[0], v[1])
+	case "color":
+		if len(args) != 1 do return m, fail(p, name, "color needs one key or #hex: color(g)")
+		t := args[0].tok
+		if args[0].is_num do t = Token{.Number, args[0].word, t.col}
+		c := resolve_color(p, t) or_return
+		for y in 0 ..< h do for x in 0 ..< w do if doc.pixel_at(st.spr, st.layer, st.frame, x, y) == c do raster.set(m, x, y)
+	case "layer":
+		if len(args) != 1 || args[0].word == "" do return m, fail(p, name, "layer needs a layer name: layer(body)")
+		li, ok := doc.find_layer(st.spr, args[0].word)
+		if !ok do return m, fail(p, args[0].tok, "no layer '%s'", args[0].word)
+		empty := doc.transparent(st.spr)
+		bg := doc.is_background(st.spr.layers[li])
+		for y in 0 ..< h do for x in 0 ..< w {
+			px := doc.pixel_at(st.spr, li, st.frame, x, y)
+			if bg || (px != empty && !(st.spr.mode != .Indexed && doc.to_rgba(st.spr, px)[3] == 0)) do raster.set(m, x, y)
+		}
+	case "all":
+		too_many(p, name, args, 0) or_return
+		raster.invert(m)
+	case "outline":
+		src := mask_arg(p, name, args, 0) or_return
+		too_many(p, name, args, 2) or_return
+		m = raster.outline(src, corners = flag(args, 1, "corners"))
+	case "edge":
+		src := mask_arg(p, name, args, 0) or_return
+		too_many(p, name, args, 1) or_return
+		m = raster.edge(src)
+	case "side":
+		src := mask_arg(p, name, args, 0) or_return
+		dir := dir_arg(p, name, args, 1) or_return
+		bx, by, bw, bh, any := raster.bbox(src)
+		if !any do return
+		for y in 0 ..< h do for x in 0 ..< w {
+			if !raster.get(src, x, y) do continue
+			keep := true
+			if strings.contains(dir, "left") do keep &&= x < bx + (bw + 1) / 2
+			if strings.contains(dir, "right") do keep &&= x >= bx + bw / 2
+			if strings.contains(dir, "top") do keep &&= y < by + (bh + 1) / 2
+			if strings.contains(dir, "bottom") do keep &&= y >= by + bh / 2
+			if keep do raster.set(m, x, y)
+		}
+	case "rim":
+		// pixels of the region whose neighbour toward `dir` is outside it: the lit (or shadowed) edge
+		src := mask_arg(p, name, args, 0) or_return
+		dir := dir_arg(p, name, args, 1) or_return
+		for y in 0 ..< h do for x in 0 ..< w {
+			if !raster.get(src, x, y) do continue
+			hit := false
+			if strings.contains(dir, "left") do hit ||= !raster.get(src, x - 1, y)
+			if strings.contains(dir, "right") do hit ||= !raster.get(src, x + 1, y)
+			if strings.contains(dir, "top") do hit ||= !raster.get(src, x, y - 1)
+			if strings.contains(dir, "bottom") do hit ||= !raster.get(src, x, y + 1)
+			if hit do raster.set(m, x, y)
+		}
+	case "checker":
+		src := mask_arg(p, name, args, 0) or_return
+		too_many(p, name, args, 2) or_return
+		m = src
+		raster.checker(m, odd = flag(args, 1, "odd"))
+	case "bayer":
+		src := mask_arg(p, name, args, 0) or_return
+		if len(args) != 2 || !args[1].is_num || args[1].num < 0 || args[1].num > 16 do return m, fail(p, name, "bayer needs (region, level) with level 0..16 (8 = 50%%)")
+		m = src
+		raster.bayer(m, args[1].num)
+	case "shift":
+		src := mask_arg(p, name, args, 0) or_return
+		if len(args) != 3 || !args[1].is_num || !args[2].is_num do return m, fail(p, name, "shift needs (region, dx, dy)")
+		dx, dy := args[1].num, args[2].num
+		for y in 0 ..< h do for x in 0 ..< w do if raster.get(src, x, y) do raster.set(m, x + dx, y + dy)
+	case:
+		return m, fail(p, name, "unknown shape '%s'%s", name.text, did_you_mean(name.text, SHAPES))
+	}
+	return
+}
+
+// ---------------------------------------------------------------- blend names
+
+BLEND_NAMES :: []string {
+	"normal", "multiply", "screen", "overlay", "darken", "lighten", "color_dodge", "color_burn",
+	"hard_light", "soft_light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
+	"addition", "subtract", "divide",
+}
+
+blend_by_name :: proc(s: string) -> (view.Blend, bool) {
+	for n, i in BLEND_NAMES do if n == s do return view.Blend(i), true
+	return .Normal, false
+}

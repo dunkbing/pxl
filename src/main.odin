@@ -1,0 +1,267 @@
+package main
+
+import "core:fmt"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import "ase"
+import "doc"
+import "lang"
+import "mcp"
+import "raster"
+import "view"
+
+USAGE :: `usage:
+  pxl mcp                           MCP server on stdio (tools: eval, look, tx, export)
+  pxl spec                          the drawing language reference
+  pxl eval <file.aseprite> [script|-] [--look] [--frame N]
+                                    run a pxl script (stdin if no script) and save;
+                                    nothing is written if any line fails;
+                                    the previous file is kept as <file>.bak
+  pxl info <file.aseprite>          layers, frames, tags, palette keys
+  pxl look <file.aseprite> [--frame N] [--layer NAME] [--bare]
+                                    text grid with rulers + legend (--bare: rows only)
+  pxl png  <file.aseprite> <out.png> [--frame N] [--layer NAME] [--scale N]
+  pxl export <file.aseprite> <out.png|out.gif> [--scale N]
+                                    .gif: animation; .png: image, or sheet + .json atlas if animated
+  pxl copy <in.aseprite> <out.aseprite>                  read + write (round trip)
+  pxl demo <out.aseprite>                                draw a test sprite from scratch
+`
+
+main :: proc() {
+	args := os.args
+	if len(args) == 2 && args[1] == "mcp" {
+		mcp.serve()
+		return
+	}
+	if len(args) == 2 && args[1] == "spec" {
+		fmt.print(lang.SPEC)
+		return
+	}
+	if len(args) < 3 do usage()
+	switch args[1] {
+	case "eval":
+		eval(args[2], args[3:])
+	case "info":
+		_, spr := load(args[2])
+		print_info(&spr)
+	case "look":
+		_, spr := load(args[2])
+		frame, layer := view_flags(&spr, args[3:])
+		fmt.print(view.grid(&spr, view.composite(&spr, frame, layer), bare = has_flag(args[3:], "--bare")))
+	case "png":
+		if len(args) < 4 do usage()
+		_, spr := load(args[2])
+		frame, layer := view_flags(&spr, args[4:])
+		scale := flag_int(args[4:], "--scale", 1)
+		if !view.write_png(args[3], view.composite(&spr, frame, layer), spr.w, spr.h, scale) {
+			fail("%s: could not write PNG", args[3])
+		}
+	case "export":
+		if len(args) < 4 do usage()
+		_, spr := load(args[2])
+		if msg := mcp.export_file(&spr, args[3], flag_int(args[4:], "--scale", 1)); msg != "" do fail("%s", msg)
+	case "copy":
+		if len(args) < 4 do usage()
+		_, spr := load(args[2])
+		save(args[3], &spr)
+	case "demo":
+		spr := demo()
+		save(args[2], &spr)
+	case:
+		usage()
+	}
+}
+
+usage :: proc() -> ! {
+	fmt.eprint(USAGE)
+	os.exit(2)
+}
+
+fail :: proc(format: string, args: ..any) -> ! {
+	fmt.eprintfln(format, ..args)
+	os.exit(1)
+}
+
+// Returns the file bytes too: the sprite borrows from them.
+load :: proc(path: string) -> ([]u8, doc.Sprite) {
+	data, err := os.read_entire_file(path, context.allocator)
+	if err != nil do fail("%s: %v", path, err)
+	spr, aerr := ase.read(data)
+	if aerr != .None do fail("%s: %v", path, aerr)
+	return data, spr
+}
+
+save :: proc(path: string, spr: ^doc.Sprite) {
+	if err := os.write_entire_file(path, ase.write(spr)); err != nil do fail("%s: %v", path, err)
+}
+
+eval :: proc(path: string, args: []string) {
+	script_path := "-"
+	if len(args) > 0 && !strings.has_prefix(args[0], "--") do script_path = args[0]
+	src_bytes: []u8
+	rerr: os.Error
+	if script_path == "-" {
+		src_bytes, rerr = os.read_entire_file(os.stdin, context.allocator)
+	} else {
+		src_bytes, rerr = os.read_entire_file(script_path, context.allocator)
+	}
+	if rerr != nil do fail("%s: %v", script_path, rerr)
+
+	spr: doc.Sprite
+	old, exists := []u8{}, os.exists(path)
+	if exists do old, spr = load(path)
+	st := lang.State{spr = &spr, has_sprite = exists}
+	if exists {
+		// start on the top paintable layer
+		for l, i in spr.layers do if l.kind == .Normal do st.layer = i
+	}
+	if err, failed := lang.run(&st, string(src_bytes)).?; failed {
+		name := "script" if script_path == "-" else script_path
+		fail("%s:%d:%d: %s\nnothing was written", name, err.line, err.col, err.msg)
+	}
+	if !st.has_sprite do fail("%s doesn't exist: start the script with `sprite W H [indexed|rgba|gray]`", path)
+
+	if exists {
+		if err := os.write_entire_file(strings.concatenate({path, ".bak"}), old); err != nil do fail("%s.bak: %v", path, err)
+	}
+	save(path, &spr)
+
+	r := st.report
+	fmt.printf("OK %d statements", r.statements)
+	for key, n in r.painted do fmt.printf("; %s f%d: %d px", spr.layers[key[0]].name, key[1], n)
+	if len(r.regions) > 0 do fmt.printf("; regions: %s", strings.join(r.regions[:], " "))
+	fmt.println()
+	for w in r.warnings do fmt.println("warning:", w)
+	if has_flag(args, "--look") {
+		frame := flag_int(args, "--frame", st.frame)
+		if frame < 0 || frame >= len(spr.frames) do fail("--frame %d: sprite has %d frames", frame, len(spr.frames))
+		fmt.print(view.grid(&spr, view.composite(&spr, frame)))
+	}
+}
+
+// .gif: animated, all frames. .png: one frame -> that image; several -> a
+// horizontal sheet plus an Aseprite-style JSON atlas next to it.
+export :: proc(spr: ^doc.Sprite, out: string, scale_arg: int) -> string {
+	scale := clamp(scale_arg, 1, 64)
+	switch {
+	case strings.has_suffix(out, ".gif"):
+		frames := make([]view.Gif_Frame, len(spr.frames))
+		for &f, i in frames {
+			f = {view.upscale(view.composite(spr, i), spr.w, spr.h, scale), int(spr.frames[i].duration)}
+		}
+		data, err := view.encode_gif(frames, spr.w * scale, spr.h * scale)
+		if err != "" do return fmt.tprintf("%s: %s", out, err)
+		if werr := os.write_entire_file(out, data); werr != nil do return fmt.tprintf("%s: %v", out, werr)
+	case strings.has_suffix(out, ".png"):
+		rgba, w, h := view.strip(spr, view.all_frames(spr))
+		if !view.write_png(out, rgba, w, h, scale) do return fmt.tprintf("%s: could not write PNG", out)
+		if len(spr.frames) > 1 {
+			json_path := strings.concatenate({strings.trim_suffix(out, ".png"), ".json"})
+			if werr := os.write_entire_file(json_path, view.sheet_json(spr, out)); werr != nil do return fmt.tprintf("%s: %v", json_path, werr)
+		}
+	case:
+		return fmt.tprintf("%s: export to .png (image or sheet + json) or .gif", out)
+	}
+	return ""
+}
+
+has_flag :: proc(args: []string, name: string) -> bool {
+	for a in args do if a == name do return true
+	return false
+}
+
+flag_str :: proc(args: []string, name: string) -> (string, bool) {
+	for a, i in args do if a == name && i + 1 < len(args) do return args[i + 1], true
+	return "", false
+}
+
+flag_int :: proc(args: []string, name: string, default: int) -> int {
+	s, ok := flag_str(args, name)
+	if !ok do return default
+	n, nok := strconv.parse_int(s)
+	if !nok do fail("%s: not a number: %s", name, s)
+	return n
+}
+
+view_flags :: proc(spr: ^doc.Sprite, args: []string) -> (frame, layer: int) {
+	frame = flag_int(args, "--frame", 0)
+	if frame < 0 || frame >= len(spr.frames) do fail("--frame %d: sprite has %d frames", frame, len(spr.frames))
+	layer = -1
+	if name, ok := flag_str(args, "--layer"); ok {
+		found: bool
+		layer, found = doc.find_layer(spr, name)
+		if !found do fail("--layer %s: no such layer", name)
+	}
+	return
+}
+
+print_info :: proc(spr: ^doc.Sprite) {
+	fmt.printfln("%dx%d %v, %d colors, %d frames", spr.w, spr.h, spr.mode, len(spr.palette), len(spr.frames))
+	fmt.println("layers:")
+	for l, i in spr.layers {
+		spaces := "                "
+		indent := spaces[:min(int(l.child_level) * 2, len(spaces))]
+		hidden := "" if l.flags & doc.LAYER_VISIBLE != 0 else " hidden"
+		fmt.printfln("  %d %s%s (%v) blend=%v opacity=%d%s", i, indent, l.name, l.kind, view.Blend(l.blend), l.opacity, hidden)
+	}
+	fmt.println("frames:")
+	for fr, i in spr.frames {
+		fmt.printf("  %d %dms:", i, fr.duration)
+		for c in fr.cels {
+			switch c.kind {
+			case .Image: fmt.printf(" L%d@%d,%d %dx%d", c.layer, c.x, c.y, c.image.w, c.image.h)
+			case .Linked: fmt.printf(" L%d->f%d", c.layer, c.link)
+			case .Tilemap: fmt.printf(" L%d tilemap", c.layer)
+			}
+		}
+		for rc in fr.raw do fmt.printf(" [%04x]", rc.type)
+		fmt.println()
+	}
+	for t in spr.tags do fmt.printfln("tag %s %d-%d %v repeat=%d", t.name, t.from, t.to, t.dir, t.repeat)
+	keys := doc.palette_keys(spr)
+	fmt.print("keys:")
+	for i in 0 ..< len(spr.palette) {
+		k, ok := keys.key_of[i]
+		if !ok do continue
+		c := spr.palette[i].rgba
+		fmt.printf(" %c=#%02x%02x%02x", k, c[0], c[1], c[2])
+		if c[3] != 255 do fmt.printf("%02x", c[3])
+	}
+	fmt.println()
+}
+
+// A 2-frame blob drawn only with raster ops and covered by the compositing fixtures.
+demo :: proc() -> doc.Sprite {
+	spr := doc.new_sprite(24, 24, .Indexed) // palette: 0 transparent, 1..16 PICO-8
+	BLACK, NAVY, RED, CREAM, GREEN :: 1, 2, 9, 8, 12
+	append(&spr.layers, doc.Layer{name = "shade", flags = doc.LAYER_VISIBLE | doc.LAYER_EDITABLE, blend = u16(view.Blend.Multiply), opacity = 160})
+	append(&spr.frames, doc.Frame{duration = 200})
+	append(&spr.tags, doc.Tag{name = "idle", from = 0, to = 1})
+
+	for f in 0 ..< 2 {
+		body := raster.make_mask(spr.w, spr.h)
+		raster.ellipse(body, 4, 7 + f, 16, 14 - f) // frame 1 squashes down a pixel
+		raster.paint(&spr, 0, f, body, {GREEN, 0, 0, 0})
+		raster.paint(&spr, 0, f, raster.outline(body), {BLACK, 0, 0, 0})
+
+		hat := raster.make_mask(spr.w, spr.h)
+		raster.polygon(hat, {{8, 8 + f}, {16, 8 + f}, {12, 1 + f}})
+		raster.paint(&spr, 0, f, hat, {RED, 0, 0, 0})
+
+		eyes := raster.make_mask(spr.w, spr.h)
+		raster.rect(eyes, 8, 12 + f, 2, 3)
+		raster.rect(eyes, 14, 12 + f, 2, 3)
+		raster.paint(&spr, 0, f, eyes, {CREAM, 0, 0, 0})
+
+		mouth := raster.make_mask(spr.w, spr.h)
+		raster.line(mouth, 10, 17, 13, 18)
+		raster.paint(&spr, 0, f, mouth, {BLACK, 0, 0, 0})
+
+		right := raster.make_mask(spr.w, spr.h)
+		raster.rect(right, 13, 0, 11, 24)
+		raster.intersect(right, body)
+		raster.paint(&spr, 1, f, right, {NAVY, 0, 0, 0})
+	}
+	return spr
+}
