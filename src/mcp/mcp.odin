@@ -43,6 +43,7 @@ serve :: proc() {
 	err: os.Error
 	root, err = os.get_working_directory(context.allocator)
 	if err != nil do return
+	root, _ = filepath.clean(root, context.allocator)
 	buf := make([dynamic]u8)
 	chunk: [65536]u8
 	for {
@@ -168,7 +169,9 @@ resolve :: proc(path: string) -> (string, string) {
 	p := path
 	if !filepath.is_abs(p) do p, _ = filepath.join({root, p}, context.temp_allocator)
 	p, _ = filepath.clean(p, context.temp_allocator)
-	if p != root && !strings.has_prefix(p, strings.concatenate({root, "/"}, context.temp_allocator)) {
+	sep := filepath.SEPARATOR_STRING
+	prefix := strings.concatenate({strings.trim_suffix(root, sep), sep}, context.temp_allocator)
+	if p != root && !strings.has_prefix(p, prefix) {
 		return "", fmt.tprintf("%s is outside the workspace (%s)", path, root)
 	}
 	return strings.clone(p), ""

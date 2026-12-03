@@ -1,0 +1,165 @@
+name: CI and desktop release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ODIN_VERSION: dev-2026-11a
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            target: linux_amd64
+            compiler: linux-amd64
+            checksum: 65c9f6e97d6f8a30930e151f270ce5aeaa98fe8b2ba49fe067394e2af04f7618
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: linux_arm64
+            compiler: linux-arm64
+            checksum: 5bdba22447ea46a99765235e401c2ad83930f967f987aab1531ed76c3aa7ea3b
+          - platform: macos-arm64
+            runner: macos-15
+            target: darwin_arm64
+            compiler: macos-arm64
+            checksum: fa10eee280c8786758e3ff0b8fdd9355e1c9447b1f0b8c72764e25ee4ebc3e22
+          - platform: macos-x64
+            runner: macos-15
+            target: darwin_amd64
+            compiler: macos-arm64
+            checksum: fa10eee280c8786758e3ff0b8fdd9355e1c9447b1f0b8c72764e25ee4ebc3e22
+          - platform: windows-x64
+            runner: windows-2025
+            target: windows_amd64
+            compiler: windows-amd64
+            checksum: 259effedf2997293c8fa4a5e497496f8ebce9f826652d9dd353a9dd2113c31fd
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install pinned Odin compiler
+        env:
+          COMPILER: ${{ matrix.compiler }}
+          CHECKSUM: ${{ matrix.checksum }}
+        run: |
+          mkdir -p odin-sdk
+          cd odin-sdk
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            archive="odin-$COMPILER-$ODIN_VERSION.zip"
+            compiler_exe=odin.exe
+          else
+            archive="odin-$COMPILER-$ODIN_VERSION.tar.gz"
+            compiler_exe=odin
+          fi
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/odin-lang/Odin/releases/download/$ODIN_VERSION/$archive"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            printf '%s  %s\n' "$CHECKSUM" "$archive" | shasum -a 256 -c -
+          else
+            printf '%s  %s\n' "$CHECKSUM" "$archive" | sha256sum -c -
+          fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z x "$archive" -bd
+          else
+            tar -xzf "$archive"
+          fi
+          compiler_path=$(find . -type f -name "$compiler_exe" -print -quit)
+          test -n "$compiler_path"
+          cd "$(dirname "$compiler_path")"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pwd -W >> "$GITHUB_PATH"
+          else
+            pwd >> "$GITHUB_PATH"
+          fi
+
+      - name: Enable execution of the Intel macOS build
+        if: matrix.target == 'darwin_amd64'
+        run: |
+          if ! arch -x86_64 /usr/bin/true; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+
+      - name: Build and test
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          odin version
+          mkdir -p dist
+          binary=pxl
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            binary=pxl.exe
+          fi
+          odin build src "-target:$TARGET" -o:speed "-out:dist/$binary"
+          for package in ase lang raster view; do
+            odin test "src/$package" "-target:$TARGET"
+          done
+          node tests/mcp_smoke.mjs "dist/$binary"
+
+      - name: Package release binary
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p release
+          archive="pxl-$GITHUB_REF_NAME-$PLATFORM"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z a -tzip "release/$archive.zip" ./dist/pxl.exe
+          else
+            tar -czf "release/$archive.tar.gz" -C dist pxl
+          fi
+
+      - uses: actions/upload-artifact@v6
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: pxl-${{ matrix.platform }}
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: pxl-*
+          path: release
+          merge-multiple: true
+      - name: Publish GitHub release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a version tag such as v0.1.0" >&2
+            exit 1
+          fi
+          assets=(pxl-*.tar.gz pxl-*.zip)
+          test "${#assets[@]}" -eq 5
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes "${assets[@]}" SHA256SUMS

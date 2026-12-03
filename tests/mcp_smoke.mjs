@@ -1,12 +1,12 @@
 // End-to-end check of `pxl mcp`: node tests/mcp_smoke.mjs (after odin build src -out:pxl)
 // Talks JSON-RPC over stdio like an agent would, in a scratch workspace.
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 
-const pxl = resolve("pxl");
+const pxl = resolve(process.argv[2] ?? (process.platform === "win32" ? "pxl.exe" : "pxl"));
 const ws = mkdtempSync(join(tmpdir(), "pxl-mcp-"));
 const proc = spawn(pxl, ["mcp"], { cwd: ws });
 let buf = "";
@@ -94,8 +94,9 @@ assert.ok(existsSync(join(ws, "blob.gif")));
 r = await tool("eval", { file: "../escape.aseprite", code: "sprite 4 4" });
 assert.equal(r.error, true);
 assert.match(r.text, /outside the workspace/);
-r = await tool("export", { file: "blob.aseprite", out: "/tmp/escape.gif" });
+r = await tool("export", { file: "blob.aseprite", out: resolve(ws, "..", "escape.gif") });
 assert.equal(r.error, true);
+assert.match(r.text, /outside the workspace/);
 
 proc.stdin.end();
 console.log("mcp smoke: all checks passed");
