@@ -28,7 +28,7 @@ Download your platform's archive from [Releases](https://github.com/dunkbing/pxl
 
 ```sh
 # macos-arm64, macos-x64, linux-x64 or linux-arm64
-v=v0.1.0 p=macos-arm64
+v=v0.2.0 p=macos-arm64
 curl -fL "https://github.com/dunkbing/pxl/releases/download/$v/pxl-$v-$p.tar.gz" | tar -xz
 sudo mv pxl /usr/local/bin/
 pxl spec    # prints the drawing language
