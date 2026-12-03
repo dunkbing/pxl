@@ -9,6 +9,7 @@ import "doc"
 import "lang"
 import "mcp"
 import "raster"
+import "skill"
 import "view"
 
 // Odin's core library changes between monthly releases; fail with the reason instead of API errors.
@@ -19,6 +20,7 @@ USAGE :: `usage:
   pxl mcp [folder]                  MCP server on stdio (tools: eval, look, tx, export);
                                     files must stay inside folder (default: the current one)
   pxl spec                          the drawing language reference
+  pxl skill [topic]                 the pixel-art skill (how to draw well with pxl)
   pxl eval <file.aseprite> [script|-] [--look] [--frame N] [--new]
                                     (--new: start over; the script begins with sprite)
                                     run a pxl script (stdin if no script) and save;
@@ -44,6 +46,18 @@ main :: proc() {
 			if err := os.change_directory(args[2]); err != nil do fail("%s: %v", args[2], err)
 		}
 		mcp.serve()
+		return
+	}
+	if (len(args) == 2 || len(args) == 3) && args[1] == "skill" {
+		// the pixel-art skill, embedded: for agents that don't load Claude Code plugins
+		name := args[2] if len(args) == 3 else "SKILL"
+		d, ok := skill.find(name)
+		if !ok do fail("no skill topic '%s': run `pxl skill` for the list", name)
+		fmt.print(d.text)
+		if len(args) == 2 {
+			fmt.println("\n## Topics (pxl skill <topic>)\n")
+			for t in skill.DOCS[1:] do fmt.printfln("- %s: %s", t.name, t.about)
+		}
 		return
 	}
 	if len(args) == 2 && args[1] == "spec" {

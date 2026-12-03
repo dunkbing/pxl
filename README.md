@@ -23,44 +23,33 @@ One binary: a command-line tool and an MCP server.
 
 ## Install
 
-Download your platform's archive from [Releases](https://github.com/dunkbing/pxl/releases)
-(macOS, Linux, Windows; `SHA256SUMS` included).
-
-```sh
-# macos-arm64, macos-x64, linux-x64 or linux-arm64
-v=v0.2.1 p=macos-arm64
-curl -fL "https://github.com/dunkbing/pxl/releases/download/$v/pxl-$v-$p.tar.gz" | tar -xz
-sudo mv pxl /usr/local/bin/
-pxl spec    # prints the drawing language
-```
-
-On Windows, unzip `pxl-$v-windows-x64.zip` into a folder on your `PATH`.
-On macOS, if you downloaded with a browser and the binary is blocked, run
-`xattr -d com.apple.quarantine "$(which pxl)"`.
-
-## Use with an agent
-
-**Claude Code**: the plugin is the whole setup. No separate install needed.
+**Claude Code**: install the plugin; it brings everything (MCP tools, the `pixel-art` skill,
+and the `pxl` binary, downloaded on first use):
 
 ```text
 /plugin marketplace add dunkbing/pxl
 /plugin install pxl@pxl
 ```
 
-Then ask: *"Draw a 32x32 knight with a 4-frame idle in sprites/knight.aseprite and export a GIF."*
+Set `PXL_BIN=/path/to/pxl` to make the plugin use your own build.
 
-The plugin gives Claude the MCP tools (working in your project folder), the `pixel-art` skill,
-and the `pxl` command in its shell. On first use it downloads the pxl release matching the
-plugin version (checksum-verified) into `~/.cache/pxl/`. To use your own build instead, set
-`PXL_BIN=/path/to/pxl`.
-
-**Any other MCP client** (Claude Desktop, Codex, Cursor...): a stdio server with command `pxl`
-and arguments `["mcp"]`, or `["mcp", "/path/to/sprites"]` if the client can't choose the folder it
-starts in. Use the full path to `pxl` if it isn't on the client's `PATH`. For example:
+**Any other agent** (Codex, Cursor, Claude Desktop, Gemini CLI...): install the binary, then add
+an MCP stdio server with command `pxl` and args `["mcp"]`. The installer prints the exact setup.
 
 ```sh
-claude mcp add pxl -- pxl mcp      # or: codex mcp add pxl -- pxl mcp
+curl -fsSL https://raw.githubusercontent.com/dunkbing/pxl/main/install.sh | sh    # macOS, Linux
+codex mcp add pxl -- pxl mcp                                                     # e.g. Codex
 ```
+
+On Windows: `irm https://raw.githubusercontent.com/dunkbing/pxl/main/install.ps1 | iex`.
+Or download an archive from [Releases](https://github.com/dunkbing/pxl/releases) (`SHA256SUMS` included).
+
+The skill comes with the binary, so every agent gets it: `pxl skill` prints it, and MCP clients
+can read it as resources (`pxl://skill/SKILL`, `pxl://skill/craft`, ...).
+
+## Use with an agent
+
+Ask: *"Draw a 32x32 knight with a 4-frame idle in sprites/knight.aseprite and export a GIF."*
 
 The server only touches files inside its folder (no paths outside it, no symlinks).
 
@@ -87,6 +76,7 @@ pxl png <file.aseprite> <out.png> [--frame N] [--scale N] [--strip | --onion]
                                    --strip: all frames in a row; --onion: what moved
 pxl export <file.aseprite> <out.gif|out.png> [--scale N]
 pxl spec                                       the language reference
+pxl skill [topic]                              the pixel-art skill
 pxl mcp [folder]                               the MCP server
 ```
 

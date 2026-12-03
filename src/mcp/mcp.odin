@@ -15,6 +15,7 @@ import "../ase"
 import "../doc"
 import "../lang"
 import "../raster"
+import "../skill"
 import "../view"
 
 VERSION :: "0.2.1"
@@ -87,9 +88,20 @@ handle :: proc(line: string) {
 
 	switch method {
 	case "initialize":
-		send(fmt.tprintf(`{{"jsonrpc":"2.0","id":%s,"result":{{"protocolVersion":"2025-06-18","capabilities":{{"tools":{{}}}},"serverInfo":{{"name":"pxl","version":"%s"}},"instructions":%s}}}}`, id, VERSION, jstr(INSTRUCTIONS)))
+		send(fmt.tprintf(`{{"jsonrpc":"2.0","id":%s,"result":{{"protocolVersion":"2025-06-18","capabilities":{{"tools":{{}},"resources":{{}}}},"serverInfo":{{"name":"pxl","version":"%s"}},"instructions":%s}}}}`, id, VERSION, jstr(INSTRUCTIONS)))
 	case "ping":
 		send(fmt.tprintf(`{{"jsonrpc":"2.0","id":%s,"result":{{}}}}`, id))
+	case "resources/list":
+		send(fmt.tprintf(`{{"jsonrpc":"2.0","id":%s,"result":{{"resources":%s}}}}`, id, resources_json()))
+	case "resources/read":
+		params, _ := msg["params"].(json.Object)
+		uri, _ := params["uri"].(json.String)
+		name := strings.trim_prefix(string(uri), "pxl://skill/")
+		if d, ok := skill.find(name); ok && strings.has_prefix(string(uri), "pxl://skill/") {
+			send(fmt.tprintf(`{{"jsonrpc":"2.0","id":%s,"result":{{"contents":[{{"uri":%s,"mimeType":"text/markdown","text":%s}}]}}}}`, id, jstr(string(uri)), jstr(d.text)))
+		} else {
+			send(fmt.tprintf(`{{"jsonrpc":"2.0","id":%s,"error":{{"code":-32002,"message":%s}}}}`, id, jstr(fmt.tprintf("unknown resource %s", uri))))
+		}
 	case "tools/list":
 		send(fmt.tprintf(`{{"jsonrpc":"2.0","id":%s,"result":{{"tools":%s}}}}`, id, tools_json()))
 	case "tools/call":
@@ -103,7 +115,7 @@ handle :: proc(line: string) {
 	}
 }
 
-INSTRUCTIONS :: `pxl edits .aseprite files headlessly. Loop: eval a small batch -> read the grid it returns -> fix (bare: true once you know the keys). Rows of the grid are valid input for a grid block (same keys). Files stay compatible with Aseprite; if the user edits a file in Aseprite, pxl reloads it on the next call.
+INSTRUCTIONS :: `pxl edits .aseprite files headlessly. Before drawing, read the pixel-art skill: MCP resource pxl://skill/SKILL (topics: pxl://skill/pxl-recipes, craft, color, characters, animation, tiles, review), or run "pxl skill [topic]" in a shell. Loop: eval a small batch -> read the grid it returns -> fix (bare: true once you know the keys). Rows of the grid are valid input for a grid block (same keys). Files stay compatible with Aseprite; if the user edits a file in Aseprite, pxl reloads it on the next call.
 Craft (what makes pixel art look AI-made): 4-16 colours as hue-shifted ramps; one light direction everywhere; shade away from the light (R - shift(R,-2,-2)), never darken every edge (pillow shading); 1 px outlines with even steps and no L-shaped doubles; centre symmetric parts on one column (odd widths on an odd circle); no lone pixels except deliberate highlights; texture in 2-4 px clusters; no anti-aliasing on the outer edge; dither only large areas. Check the silhouette with look mode png.`
 
 tools_json :: proc() -> string {
@@ -400,4 +412,15 @@ export_file :: proc(spr: ^doc.Sprite, out: string, scale_arg: int) -> string {
 		return "export to .png (image, or sheet + json) or .gif"
 	}
 	return ""
+}
+
+resources_json :: proc() -> string {
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_byte(&b, '[')
+	for d, i in skill.DOCS {
+		if i > 0 do strings.write_byte(&b, ',')
+		fmt.sbprintf(&b, `{{"uri":%s,"name":%s,"description":%s,"mimeType":"text/markdown"}}`, jstr(fmt.tprintf("pxl://skill/%s", d.name)), jstr(fmt.tprintf("pixel-art skill: %s", d.name)), jstr(d.about))
+	}
+	strings.write_byte(&b, ']')
+	return strings.to_string(b)
 }

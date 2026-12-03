@@ -125,5 +125,11 @@ if (process.platform !== "win32") {
   assert.equal(existsSync(join(outside, "x.aseprite")) || existsSync(join(outside, "x.gif")), false);
 }
 
+// the pixel-art skill ships inside the server as resources
+const res = await rpc("resources/list", {});
+assert.ok(res.result.resources.some((x) => x.uri === "pxl://skill/SKILL"));
+const doc = await rpc("resources/read", { uri: "pxl://skill/craft" });
+assert.match(doc.result.contents[0].text, /^# /);
+
 proc.stdin.end();
 console.log("mcp smoke: all checks passed");
