@@ -2,3 +2,5 @@
 /pxl.exe
 *.bak
 .DS_Store
+
+.bwc/
