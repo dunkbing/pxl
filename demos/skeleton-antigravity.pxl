@@ -1,0 +1,458 @@
+// Walking skeleton for a 2D platformer, 32x32, side view facing right.
+// 12-colour palette including outline. Light from top-left.
+sprite 32 32 indexed
+
+color k #181425   // outline
+color v #2a2336   // eye socket & deep crevices
+color b #6e687d   // bone shadow / far limbs
+color B #aea7ad   // bone mid
+color l #e2dacc   // bone light
+color h #fbf5e8   // bone highlight
+color m #46536b   // iron dark
+color M #7589a3   // iron mid
+color H #b8cad9   // iron light
+color r #6e2736   // scarf shadow
+color R #b53d42   // scarf mid
+color T #e06c55   // scarf light
+
+// ---- Frame 0: Contact A (near leg forward, far leg back, sword back) ----
+frame 0 dur=110
+
+layer far_arm
+grid 16 15
+  .kk.....
+  kBbk....
+  .kBbk...
+  ..kbbk..
+  ...kbbk.
+  ...kBbk.
+  ....kkk.
+end
+
+layer far_leg
+grid 9 21
+  ...kkk..
+  ..kBbk..
+  ..kbbk..
+  .kbbk...
+  .kBbk...
+  .kbk....
+  .kbk....
+  .kbk....
+  .kbbbk..
+  .kkkkk..
+end
+
+layer scarf_tail
+grid 2 13
+  .......kkkk..
+  ....kkkTRRrk.
+  ..kkTRRRRrrk.
+  .kTRrrrrkkk..
+  .kkk.kkk.....
+end
+
+layer torso
+grid 11 12
+  ..kk.....
+  .kTRRRk..
+  kBllllllk
+  kBlvvllvk
+  kBllllllk
+  kBlvvllvk
+  .kbBllBbk
+  ..kBvlk..
+  ..kBllk..
+  .kBlllBk.
+  ..kkkkk..
+end
+
+layer head
+grid 10 3
+  ..kkkkkk..
+  .khhllllk.
+  khhllllllk
+  kllllllllk
+  kllBllvvk.
+  kllBBlvvk.
+  .kBBllllk.
+  ..kBBlkvk.
+  ...kBlllk.
+  ....kkkk..
+end
+
+layer near_leg
+grid 14 21
+  .kkk.....
+  .kllk....
+  ..klBk...
+  ..kllk...
+  ...klk...
+  ...kllk..
+  ....klk..
+  ....klk..
+  ....kllhk
+  ....kkkkk
+end
+
+layer near_arm
+grid 1 14
+  ..........kkk..
+  .........khlBk.
+  ........kllBk..
+  .......kllBk...
+  ......kMkkBk...
+  .....kHMmk.....
+  ...kkHHMkmk....
+  ..kHHMMkkk.....
+  .kHHMmk........
+  .kMMmk.........
+  ..kkk..........
+end
+
+// ---- Frame 1: Down A (body drops 1px, near leg plants flat, far leg lifts) ----
+frame 1 from 0 dur=100
+layer head
+move 0 1
+layer torso
+move 0 1
+
+layer far_arm
+erase all()
+grid 16 16
+  .kk....
+  kBbk...
+  .kbbk..
+  .kbbk..
+  ..kBbk.
+  ...kkk.
+end
+
+layer far_leg
+erase all()
+grid 8 22
+  ....kkk.
+  ...kBbk.
+  ..kbbk..
+  .kbbk...
+  kBbk....
+  kbbbk...
+  .kkkk...
+end
+
+layer scarf_tail
+erase all()
+grid 2 13
+  ..kkkk.......
+  .kTRRRkkkk...
+  kTRRrrrrRRk..
+  .kkkrrrrrrk..
+  ....kkkkkk...
+end
+
+layer near_leg
+erase all()
+grid 13 22
+  ..kkk...
+  ..kllk..
+  ..klBk..
+  ..kllk..
+  ..klk...
+  ..klk...
+  ..klk...
+  ..kllhk.
+  ..kkkkk.
+end
+
+layer near_arm
+erase all()
+grid 3 15
+  .........kkk..
+  ........khlBk.
+  .......kllBk..
+  ......kMkkBk..
+  .....kHMmk....
+  ...kkHHMkmk...
+  ..kHHMMkkk....
+  .kHHMmk.......
+  .kMMmk........
+  ..kkk.........
+end
+
+// ---- Frame 2: Passing A (body rises, near leg straight behind hip, far leg bends forward) ----
+frame 2 from 0 dur=130
+layer head
+move 0 -1
+layer torso
+move 0 -1
+
+layer far_arm
+erase all()
+grid 13 14
+  ..kk...
+  .kbbk..
+  .kbbk..
+  .kBbk..
+  ..kkk..
+end
+
+layer far_leg
+erase all()
+grid 15 20
+  .kkk....
+  .kBbk...
+  ..kBbk..
+  ...kbbk.
+  ...kBbk.
+  ..kbbk..
+  ..kbbbk.
+  ..kkkkk.
+end
+
+layer scarf_tail
+erase all()
+grid 3 12
+  .......kkkk.
+  .....kkTRRk.
+  ...kkTRRRrk.
+  ..kTRrrrrk..
+  .kRrrkkkk...
+  .kkkk.......
+end
+
+layer near_leg
+erase all()
+grid 12 20
+  ..kkk...
+  ..kllk..
+  ..kllk..
+  ..klBk..
+  ..kllk..
+  ..klk...
+  ..klk...
+  ..klk...
+  ..klk...
+  ..kllhk.
+  ..kkkkk.
+end
+
+layer near_arm
+erase all()
+grid 6 13
+  ......kkk...
+  .....khlBk..
+  .....kllk...
+  .....kllk...
+  ....kkMBkk..
+  ....kmMkmk..
+  ...kHMkkk...
+  ..kHHmk.....
+  ..kHMk......
+  .kHMk.......
+  .kMk........
+  ..k.........
+end
+
+// ---- Frame 3: Contact B (far leg forward, near leg back, sword forward) ----
+frame 3 from 0 dur=110
+
+layer far_arm
+erase all()
+grid 8 15
+  ....kk..
+  ...kBbk.
+  ..kBbk..
+  .kbbk...
+  kBbk....
+  kkk.....
+end
+
+layer far_leg
+erase all()
+grid 14 21
+  .kkk.....
+  .kBbk....
+  ..kbbk...
+  ..kBbk...
+  ...kbk...
+  ...kBbk..
+  ....kbk..
+  ....kbk..
+  ....kbbbk
+  ....kkkkk
+end
+
+layer scarf_tail
+erase all()
+grid 2 13
+  .......kkkk..
+  ....kkkTRRrk.
+  ..kkTRRRRrrk.
+  .kTRrrrrkkk..
+  .kkk.kkk.....
+end
+
+layer near_leg
+erase all()
+grid 9 21
+  ...kkk..
+  ..kllk..
+  ..kllk..
+  .kllk...
+  .klBk...
+  .klk....
+  .klk....
+  .klk....
+  .kllhk..
+  .kkkkk..
+end
+
+layer near_arm
+erase all()
+grid 12 14
+  kkk............
+  khlBk..........
+  .kllBk.........
+  ..kllBk........
+  ...kllBk.k.....
+  ....kkMBkmk....
+  .....kmmHHkk...
+  ......kkmMHHHk.
+  .......kmkMMHk.
+  ........k.kkk..
+end
+
+// ---- Frame 4: Down B (body drops 1px, far leg flat, near leg lifts) ----
+frame 4 from 1 dur=100
+
+layer far_arm
+erase all()
+grid 9 16
+  ...kk..
+  ..kBbk.
+  .kbbk..
+  kBbk...
+  kkk....
+end
+
+layer far_leg
+erase all()
+grid 13 22
+  ..kkk...
+  ..kBbk..
+  ..kbbk..
+  ..kBbk..
+  ..kbk...
+  ..kbk...
+  ..kbk...
+  ..kbbbk.
+  ..kkkkk.
+end
+
+layer scarf_tail
+erase all()
+grid 2 13
+  ..kkkk.......
+  .kTRRRkkkk...
+  kTRRrrrrRRk..
+  .kkkrrrrrrk..
+  ....kkkkkk...
+end
+
+layer near_leg
+erase all()
+grid 8 22
+  ....kkk.
+  ...kllk.
+  ..kllk..
+  .kllk...
+  klBk....
+  kllhk...
+  .kkkk...
+end
+
+layer near_arm
+erase all()
+grid 12 15
+  kkk............
+  khlBk..........
+  .kllBk.........
+  ..kllBk........
+  ...kkMBk.k.....
+  ....kmMMkmk....
+  .....kkmHHkk...
+  .......kMHHHk..
+  ........kmMMHk.
+  .........k.kkk.
+end
+
+// ---- Frame 5: Passing B (body rises, far leg straight behind hip, near leg bends forward) ----
+frame 5 from 2 dur=130
+
+layer far_arm
+erase all()
+grid 15 14
+  .kk....
+  kBbk...
+  .kbbk..
+  .kBbk..
+  ..kkk..
+end
+
+layer far_leg
+erase all()
+grid 12 20
+  ..kkk...
+  ..kBbk..
+  ..kbbk..
+  ..kBbk..
+  ..kbbk..
+  ..kbk...
+  ..kbk...
+  ..kbk...
+  ..kbk...
+  ..kbbbk.
+  ..kkkkk.
+end
+
+layer scarf_tail
+erase all()
+grid 3 12
+  .......kkkk.
+  .....kkTRRk.
+  ...kkTRRRrk.
+  ..kTRrrrrk..
+  .kRrrkkkk...
+  .kkkk.......
+end
+
+layer near_leg
+erase all()
+grid 15 20
+  .kkk....
+  .kllk...
+  ..klBk..
+  ...kllk.
+  ...kllk.
+  ..kllk..
+  ..kllhk.
+  ..kkkkk.
+end
+
+layer near_arm
+erase all()
+grid 12 13
+  kkk........
+  khlBk......
+  .kllk......
+  .kllk......
+  .kkMBkk....
+  ..kmMkmk...
+  ...kkHMk...
+  ....kMHHk..
+  .....kMHkk.
+  ......kMMk.
+  .......kkk.
+end
+
+tag walk 0 5 forward

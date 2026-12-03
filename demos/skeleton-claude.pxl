@@ -1,0 +1,185 @@
+// Skeleton walk, side view facing right. 32x32, light from the top left.
+// Layers: far (back limbs, shadow bone), body (skull, ribs, pelvis), scarf, near (front limbs).
+// Limbs are polylines (hip-knee-ankle, shoulder-elbow-hand) outlined in k, so each frame
+// only restates joint positions. Hip (16,22) and shoulder (16,16) at rest; the body bobs
+// 0 / +1 / -1 (contact / down / pass). Planted feet sit on y=29, outline on y=30.
+sprite 32 32 indexed
+color k #1b1424                 // outline
+color d #4a3a58                 // gaps between ribs
+color a #8a7a72                 // bone shadow (cool, purple-grey)
+color b #cdc2a2                 // bone base
+color c #f4efd8                 // bone light, also the near limbs
+ramp rst #b0303a                // scarf
+color g #7ef2d0                 // eye glow
+
+layer far
+layer body
+grid 11 2 name=body
+.....kkkkk..
+...kkcccbbk.
+..kccbbbbbbk
+..kcbbbbbbak
+..kcbbbbddak
+..kbbbbbdgak
+..kbbbbbbbak
+...kbbbbbdak
+...kbbkbkbkk
+....kbaaaak.
+.....kkkkk..
+.....kbk....
+....kbbbbbk.
+...kbdddddbk
+...kbbbbbbbk
+...kbddddbk.
+....kbbbbbk.
+....kbdddk..
+.....kbk....
+....kbbbk...
+...kbbabbk..
+....kk.kk...
+end
+layer scarf
+layer near
+
+frame 0 dur=130
+layer scarf
+erase all()
+grid 10 12
+....kkkkkk
+.kkkrsttsk
+krrrrrkkk.
+kkkk......
+end
+layer far
+erase all()
+L = line(16,22,14,25,12,28) | line(12,28,14,29) | line(17,16,19,18,21,19)
+fill outline(L) k
+fill L a
+layer near
+erase all()
+A = line(16,16,15,19,14,21)
+L = line(16,22,18,25,19,29) | line(19,29,21,29)
+fill outline(A) - layer(scarf) k
+fill outline(L) - layer(body) k
+fill L | A c
+
+frame 1 from 0 dur=90
+layer body
+move 0 1
+layer scarf
+erase all()
+grid 10 13
+kkk.kkkkkk
+krrkrsttsk
+.kkrrrkkk.
+...kkk....
+end
+layer far
+erase all()
+L = line(16,23,14,26,12,27) | line(12,27,13,28) | line(17,17,18,20,19,21)
+fill outline(L) k
+fill L a
+layer near
+erase all()
+A = line(16,17,15,20,16,22)
+L = line(16,23,18,26,17,29) | line(17,29,19,29)
+fill outline(A) - layer(scarf) k
+fill outline(L) - layer(body) k
+fill L | A c
+
+frame 2 from 0 dur=120
+layer body
+move 0 -1
+layer scarf
+erase all()
+grid 10 11
+....kkkkkk
+kkkkrsttsk
+krrrrrkkk.
+.kkkk.....
+end
+layer far
+erase all()
+L = line(16,21,20,24,18,27) | line(18,27,19,27) | line(17,15,18,18,19,20)
+fill outline(L) k
+fill L a
+layer near
+erase all()
+A = line(16,15,15,18,15,20)
+L = line(16,21,17,25,16,29) | line(16,29,18,29)
+fill outline(A) - layer(scarf) k
+fill outline(L) - layer(body) k
+fill L | A c
+
+frame 3 from 0 dur=130
+layer body
+move 0 0
+layer scarf
+erase all()
+grid 10 12
+....kkkkkk
+.kkkrsttsk
+krrrrrkkk.
+kkkk......
+end
+layer far
+erase all()
+L = line(16,22,18,25,19,29) | line(19,29,21,29) | line(16,16,15,19,14,21)
+fill outline(L) k
+fill L a
+layer near
+erase all()
+A = line(17,16,19,18,21,19)
+L = line(16,22,14,25,12,28) | line(12,28,14,29)
+fill outline(A) - layer(scarf) k
+fill outline(L) - layer(body) k
+fill L | A c
+
+frame 4 from 0 dur=90
+layer body
+move 0 1
+layer scarf
+erase all()
+grid 10 13
+kkk.kkkkkk
+krrkrsttsk
+.kkrrrkkk.
+...kkk....
+end
+layer far
+erase all()
+L = line(16,23,18,26,17,29) | line(17,29,19,29) | line(16,17,15,20,16,22)
+fill outline(L) k
+fill L a
+layer near
+erase all()
+A = line(17,17,18,20,19,21)
+L = line(16,23,14,26,12,27) | line(12,27,13,28)
+fill outline(A) - layer(scarf) k
+fill outline(L) - layer(body) k
+fill L | A c
+
+frame 5 from 0 dur=120
+layer body
+move 0 -1
+layer scarf
+erase all()
+grid 10 11
+....kkkkkk
+kkkkrsttsk
+krrrrrkkk.
+.kkkk.....
+end
+layer far
+erase all()
+L = line(16,21,17,25,16,29) | line(16,29,18,29) | line(16,15,15,18,15,20)
+fill outline(L) k
+fill L a
+layer near
+erase all()
+A = line(17,15,18,18,19,20)
+L = line(16,21,20,24,18,27) | line(18,27,19,27)
+fill outline(A) - layer(scarf) k
+fill outline(L) - layer(body) k
+fill L | A c
+tag walk 0 5 forward

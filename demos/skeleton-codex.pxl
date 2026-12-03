@@ -1,0 +1,498 @@
+// Emberwake, a right-facing platformer walk.
+// Six in-place poses. Contact, settle, pass, then swap the lead.
+sprite 32 32 indexed
+color k #231c30
+color d #796982
+color s #ac9591
+color b #e2c4a0
+color l #fff1ce
+color r #7f2a46
+color t #c34d5d
+color a #f58272
+color e #92dbc1
+layer "Far arm"
+
+// 0: Contact (near leg leads)
+frame 0 dur=110
+layer "Far arm"
+arm = line(17,16,20,19,25,18)
+fill outline(arm) k
+fill arm d
+grid 24 18
+.sk
+.kk
+end
+layer "Far leg"
+leg = line(16,21,13,24,10,27)
+fill outline(leg) k
+fill leg d
+grid 13 24
+s
+end
+grid 9 26
+.k...
+kdkk.
+.ksdk
+..kk.
+end
+layer "Near leg"
+leg = line(16,21,19,24,21,27)
+fill outline(leg) k
+fill leg b
+grid 18 23
+.l
+lb
+.s
+end
+grid 20 26
+.k...
+ksk..
+kbssk
+.kkk.
+end
+layer "Scarf tail"
+grid 7 12
+......kkk
+...kkkrtk
+.kkrrrrak
+kttaaark.
+.kkrrkk..
+...kk....
+end
+layer "Ribs and pelvis"
+grid 13 13
+..kkk.....
+.kbbsk....
+klbbbbbsk.
+klskkkkbsk
+.kbbbbsbsk
+.kskkkssk.
+.kbbsskk..
+..kskk....
+.klbbsk...
+.ksssk....
+..kkk.....
+end
+layer "Skull"
+grid 12 3
+...kkkkk....
+..kllllbkk..
+.kllbbbbbsk.
+.klbbbbbbsk.
+klbbbbbbbssk
+kbbbbbkekbsk
+.kbbbbkkkbsk
+..ksbbssbksk
+...ksbbbssbk
+....ksskbkbk
+....kksbbbkk
+.....kkkkk..
+end
+layer "Scarf knot"
+grid 14 12
+.kkkk...
+ktaatkk.
+krttatrk
+.krrrrk.
+..kkk...
+end
+layer "Near arm"
+arm = line(15,15,13,17,10,18)
+fill outline(arm) k
+fill arm b
+grid 14 14
+.l
+lb
+.s
+end
+grid 9 17
+.k.
+kbk
+ksk
+.k.
+end
+
+// 1: Settle (near leg leads)
+frame 1 from 0 dur=100
+layer "Far arm"
+erase all()
+layer "Far leg"
+erase all()
+layer "Near leg"
+erase all()
+layer "Scarf tail"
+erase all()
+layer "Near arm"
+erase all()
+layer "Far arm"
+arm = line(17,17,20,21,24,20)
+fill outline(arm) k
+fill arm d
+grid 23 20
+.sk
+.kk
+end
+layer "Far leg"
+leg = line(16,22,14,24,11,24)
+fill outline(leg) k
+fill leg d
+grid 14 24
+s
+end
+grid 10 23
+.kk..
+ksdk.
+.kddk
+..kk.
+end
+layer "Near leg"
+leg = line(16,22,19,24,18,27)
+fill outline(leg) k
+fill leg b
+grid 18 23
+.l
+lb
+.s
+end
+grid 17 27
+.kk..
+kbssk
+.kkkk
+end
+layer "Scarf tail"
+grid 7 13
+......kkk
+....kkrtk
+..kkrtark
+.ktttark.
+krrrkkk..
+.kkk.....
+end
+layer "Ribs and pelvis"
+move 0 1
+layer "Skull"
+move 0 1
+layer "Scarf knot"
+move 0 1
+layer "Near arm"
+arm = line(15,16,14,19,12,20)
+fill outline(arm) k
+fill arm b
+grid 14 15
+.l
+lb
+.s
+end
+grid 11 19
+.k.
+kbk
+ksk
+.k.
+end
+
+// 2: Pass (near leg leads)
+frame 2 from 0 dur=90
+layer "Far arm"
+erase all()
+layer "Far leg"
+erase all()
+layer "Near leg"
+erase all()
+layer "Scarf tail"
+erase all()
+layer "Near arm"
+erase all()
+layer "Far arm"
+arm = line(17,15,18,18,19,19)
+fill outline(arm) k
+fill arm d
+grid 18 19
+.sk
+.kk
+end
+layer "Far leg"
+leg = line(16,20,19,22,18,25)
+fill outline(leg) k
+fill leg d
+grid 19 22
+s
+end
+grid 17 24
+.kk..
+ksdk.
+.kddk
+..kk.
+end
+layer "Near leg"
+leg = line(16,20,15,24,14,27)
+fill outline(leg) k
+fill leg b
+grid 14 23
+.l
+lb
+.s
+end
+grid 13 27
+.kk..
+kbssk
+.kkkk
+end
+layer "Scarf tail"
+grid 7 11
+......kkk
+..kkkkrtk
+.ktttrrak
+kraaarrk.
+.kkkkkk..
+end
+layer "Ribs and pelvis"
+move 0 -1
+layer "Skull"
+move 0 -1
+layer "Scarf knot"
+move 0 -1
+layer "Near arm"
+arm = line(15,14,14,17,15,19)
+fill outline(arm) k
+fill arm b
+grid 14 13
+.l
+lb
+.s
+end
+grid 14 18
+.k.
+kbk
+ksk
+.k.
+end
+
+// 3: Contact (far leg leads)
+frame 3 from 0 dur=110
+layer "Far arm"
+erase all()
+layer "Far leg"
+erase all()
+layer "Near leg"
+erase all()
+layer "Scarf tail"
+erase all()
+layer "Near arm"
+erase all()
+layer "Far arm"
+arm = line(17,16,15,18,11,19)
+fill outline(arm) k
+fill arm d
+grid 10 19
+.sk
+.kk
+end
+layer "Far leg"
+leg = line(16,21,19,24,21,27)
+fill outline(leg) k
+fill leg d
+grid 19 24
+s
+end
+grid 20 26
+.k...
+kdk..
+ksddk
+.kkk.
+end
+layer "Near leg"
+leg = line(16,21,13,24,10,27)
+fill outline(leg) k
+fill leg b
+grid 12 23
+.l
+lb
+.s
+end
+grid 9 26
+.k...
+kskk.
+.kbsk
+..kk.
+end
+layer "Scarf tail"
+grid 7 12
+......kkk
+...kkkrtk
+.kkrrrrak
+ktaaarrk.
+.kkrrkk..
+...kk....
+end
+layer "Near arm"
+arm = line(15,15,18,18,24,17)
+fill outline(arm) k
+fill arm b
+grid 14 14
+.l
+lb
+.s
+end
+grid 23 16
+.k.
+kbk
+ksk
+.k.
+end
+
+// 4: Settle (far leg leads)
+frame 4 from 0 dur=100
+layer "Far arm"
+erase all()
+layer "Far leg"
+erase all()
+layer "Near leg"
+erase all()
+layer "Scarf tail"
+erase all()
+layer "Near arm"
+erase all()
+layer "Far arm"
+arm = line(17,17,16,20,13,21)
+fill outline(arm) k
+fill arm d
+grid 12 21
+.sk
+.kk
+end
+layer "Far leg"
+leg = line(16,22,19,24,18,27)
+fill outline(leg) k
+fill leg d
+grid 19 24
+s
+end
+grid 17 27
+.kk..
+ksddk
+.kkkk
+end
+layer "Near leg"
+leg = line(16,22,14,24,11,24)
+fill outline(leg) k
+fill leg b
+grid 13 23
+.l
+lb
+.s
+end
+grid 10 23
+.kk..
+kbsk.
+.kssk
+..kk.
+end
+layer "Scarf tail"
+grid 7 13
+......kkk
+....kkrtk
+..kkrtark
+.ktttark.
+krrrkkk..
+.kkk.....
+end
+layer "Ribs and pelvis"
+move 0 1
+layer "Skull"
+move 0 1
+layer "Scarf knot"
+move 0 1
+layer "Near arm"
+arm = line(15,16,18,20,23,19)
+fill outline(arm) k
+fill arm b
+grid 14 15
+.l
+lb
+.s
+end
+grid 22 18
+.k.
+kbk
+ksk
+.k.
+end
+
+// 5: Pass (far leg leads)
+frame 5 from 0 dur=90
+layer "Far arm"
+erase all()
+layer "Far leg"
+erase all()
+layer "Near leg"
+erase all()
+layer "Scarf tail"
+erase all()
+layer "Near arm"
+erase all()
+layer "Far arm"
+arm = line(17,15,16,18,16,20)
+fill outline(arm) k
+fill arm d
+grid 15 20
+.sk
+.kk
+end
+layer "Far leg"
+leg = line(16,20,15,24,14,27)
+fill outline(leg) k
+fill leg d
+grid 15 24
+s
+end
+grid 13 27
+.kk..
+ksddk
+.kkkk
+end
+layer "Near leg"
+leg = line(16,20,19,22,18,25)
+fill outline(leg) k
+fill leg b
+grid 18 21
+.l
+lb
+.s
+end
+grid 17 24
+.kk..
+kbsk.
+.kssk
+..kk.
+end
+layer "Scarf tail"
+grid 7 11
+......kkk
+..kkkkrtk
+.ktttrrak
+kraaarrk.
+.kkkkkk..
+end
+layer "Ribs and pelvis"
+move 0 -1
+layer "Skull"
+move 0 -1
+layer "Scarf knot"
+move 0 -1
+layer "Near arm"
+arm = line(15,14,16,17,18,18)
+fill outline(arm) k
+fill arm b
+grid 14 13
+.l
+lb
+.s
+end
+grid 17 17
+.k.
+kbk
+ksk
+.k.
+end
+
+tag walk 0 5 forward

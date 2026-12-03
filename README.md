@@ -21,6 +21,18 @@ One binary: a command-line tool and an MCP server.
   Aseprite's own export within 2/255 for all 19 blend modes.
 - **Lightweight.** One binary under 1 MB, no runtime, no dependencies.
 
+## Same brief, three agents
+
+Each agent got the same prompt: a 32x32 skeleton walking in a platformer, 6 frames, at most 12
+colours, light from the top left, using pxl and its skill. The scripts in `demos/` rebuild each
+sprite exactly.
+
+| Claude Code (Claude Opus 5.5) | Codex (GPT-6) | Antigravity (Gemini 4 Hydrogen) |
+|:-:|:-:|:-:|
+| ![Skeleton walk by Claude Code](demos/skeleton-claude.gif) | ![Skeleton walk by Codex](demos/skeleton-codex.gif) | ![Skeleton walk by Antigravity](demos/skeleton-antigravity.gif) |
+| 9 colours · ~15 evals · ~2 min | 9 colours · 5 evals · ~3 min | 12 colours · 7 evals · ~11 min |
+| [script](demos/skeleton-claude.pxl) | [script](demos/skeleton-codex.pxl) | [script](demos/skeleton-antigravity.pxl) |
+
 ## Install
 
 **Claude Code**: install the plugin; it brings everything (MCP tools, the `pixel-art` skill,
@@ -93,16 +105,3 @@ fill outline(body) a
 ```
 
 More: `testdata/slime.pxl`, `demos/*.pxl`.
-
-## Development
-
-Needs Odin **`dev-2026-12`** exactly (other versions stop with a message). On Linux, first run
-`sh "$(odin root)/vendor/stb/src/build_stb.sh" unix` if your Odin lacks the image libraries.
-
-```sh
-odin build src -out:pxl
-for p in ase lang raster view; do odin test "src/$p" || exit 1; done
-node tests/mcp_smoke.mjs pxl
-```
-
-CI builds every platform and publishes release archives for `v*` tags.
