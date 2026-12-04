@@ -19,7 +19,7 @@ import "../raster"
 import "../skill"
 import "../view"
 
-VERSION :: "0.2.2"
+VERSION :: "0.2.3"
 GRID_MAX :: 64 // eval/look reply with a text grid up to this size
 
 Snapshot :: struct {
