@@ -54,11 +54,6 @@ sprite exactly.
 | 9 colours · ~15 evals · ~2 min | 9 colours · 5 evals · ~3 min | 12 colours · 7 evals · ~11 min |
 | [script](demos/skeleton-claude.pxl) | [script](demos/skeleton-codex.pxl) | [script](demos/skeleton-antigravity.pxl) |
 
-The same brief redrawn with v0.2.2, where `def` turns each frame into one line
-(`pose 2 110 -1 0 2 1 -1`): 69 lines instead of 173, 6 colours,
-[script](demos/skeleton-claude-v022.pxl).
-
-![Skeleton walk redrawn with pxl 0.2.2](demos/skeleton-claude-v022.gif)
 
 ## Install
 
