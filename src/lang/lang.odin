@@ -69,11 +69,11 @@ Def :: struct {
 
 MAX_SIZE :: 1024
 
-COMMANDS :: []string{"sprite", "color", "ramp", "layer", "frame", "fill", "erase", "grid", "flip", "copy", "move", "offset", "canvas", "tag", "let", "def", "for"}
+COMMANDS :: []string{"sprite", "color", "ramp", "layer", "frame", "fill", "erase", "grid", "flip", "copy", "move", "offset", "canvas", "tag", "let", "def", "for", "palette", "remap", "rotate", "scale"}
 MAX_STEPS :: 100_000 // statements one script may run, loops and calls included
 MAX_DEPTH :: 32
 MAX_LOOP :: 4096 // values one for may run (an empty body never reaches MAX_STEPS)
-SHAPES :: []string{"rect", "ellipse", "circle", "line", "poly", "flood", "color", "layer", "all", "outline", "edge", "side", "rim", "shift", "checker", "bayer", "thin"}
+SHAPES :: []string{"rect", "ellipse", "circle", "line", "poly", "flood", "color", "layer", "all", "outline", "edge", "side", "rim", "shift", "checker", "bayer", "thin", "text"}
 DIRS :: []string{"left", "right", "top", "bottom", "top_left", "top_right", "bottom_left", "bottom_right"}
 
 // ---------------------------------------------------------------- tokens
@@ -622,15 +622,7 @@ statement :: proc(p: ^Parser) -> Maybe(Error) {
 			switch opt.text {
 			case "remap":
 				// remap=l:b,h:B: pixels of key l are stamped as b, h as B (near limb -> far limb)
-				for {
-					from_t := next(p)
-					from := resolve_color(p, from_t) or_return
-					if c := next(p); !is_punct(c, ":") do return fail(p, c, "remap pairs are FROM:TO keys, e.g. remap=l:b,h:B")
-					to := resolve_color(p, next(p)) or_return
-					remap[from] = to
-					if !is_punct(peek(p), ",") do break
-					next(p)
-				}
+				remap = parse_remap(p) or_return
 			case "from":
 				name := expect_name(p, "a layer name") or_return
 				li, ok := doc.find_layer(st.spr, name)
@@ -654,6 +646,59 @@ statement :: proc(p: ^Parser) -> Maybe(Error) {
 			append(&px, raster.Pixel{x + dx, y + dy, remap[c] or_else c})
 		}
 		return put(p, head, px[:])
+
+	case "palette":
+		// palette NAME: bind keys 1..9, a.. to a preset palette
+		t := next(p)
+		for pr in PRESETS {
+			if pr.name != t.text do continue
+			expect_end(p) or_return
+			for hex, i in pr.colors do bind_key(p, t, doc.KEYS[i + 1], parse_hex(hex)) or_return
+			return nil
+		}
+		return fail(p, t, "unknown palette %s%s: one of %v", describe(t), did_you_mean(t.text, preset_names()), preset_names())
+
+	case "remap":
+		// remap a:b,c:d [everywhere]: recolour this layer+frame, or every layer and frame
+		pairs := parse_remap(p) or_return
+		everywhere := false
+		if t := peek(p); t.kind == .Ident && t.text == "everywhere" {
+			next(p)
+			everywhere = true
+		}
+		expect_end(p) or_return
+		n := 0
+		for &fr, fi in st.spr.frames {
+			if !everywhere && fi != st.frame do continue
+			for &c in fr.cels {
+				if c.kind != .Image || (!everywhere && c.layer != st.layer) do continue
+				for y in 0 ..< c.image.h do for x in 0 ..< c.image.w {
+					if to, ok := pairs[doc.image_get(c.image, st.spr.mode, x, y)]; ok {
+						doc.image_set(c.image, st.spr.mode, x, y, to)
+						n += 1
+					}
+				}
+			}
+		}
+		if n == 0 do append(&st.report.warnings, fmt.tprintf("line %d: remap found no pixels of those colours: nothing changed", p.line))
+		else do st.report.painted[{st.layer, st.frame}] += n
+		return nil
+
+	case "rotate":
+		m := parse_expr(p) or_return
+		at := peek(p)
+		deg := expect_int(p, "an angle") or_return
+		if deg != 90 && deg != 180 && deg != 270 do return fail(p, at, "rotate by 90, 180 or 270 (clockwise): other angles smear pixel art; redraw instead")
+		expect_end(p) or_return
+		return transform_region(p, head, m, deg, 1)
+
+	case "scale":
+		m := parse_expr(p) or_return
+		at := peek(p)
+		k := expect_int(p, "a factor") or_return
+		if k < 2 || k > 8 do return fail(p, at, "scale by a whole factor 2..8 (nearest neighbour)")
+		expect_end(p) or_return
+		return transform_region(p, head, m, 0, k)
 
 	case "offset":
 		// offset DX DY: shift everything (all layers, all frames) and the named regions
@@ -1218,6 +1263,13 @@ shape :: proc(p: ^Parser, name: Token, args: []Arg) -> (m: raster.Mask, err: May
 		if len(args) != 2 || !args[1].is_num || args[1].num < 0 || args[1].num > 16 do return m, fail(p, name, "bayer needs (region, level) with level 0..16 (8 = 50%%)")
 		m = src
 		raster.bayer(m, args[1].num)
+	case "text":
+		if len(args) != 3 || !args[0].is_num || !args[1].is_num || args[2].word == "" do return m, fail(p, name, "text needs (x, y, \"TEXT\"): a 3x5 font, 4 px per character")
+		for ch, i in transmute([]u8)args[2].word {
+			rows, ok := glyph(ch)
+			if !ok do return m, fail(p, args[2].tok, "text: no glyph for '%c' (letters, digits and .,!?:-+/'() )", ch)
+			for r in 0 ..< 5 do for c in 0 ..< 3 do if rows[r][c] == '#' do raster.set(m, args[0].num + i * 4 + c, args[1].num + r)
+		}
 	case "shift":
 		src := mask_arg(p, name, args, 0) or_return
 		if len(args) != 3 || !args[1].is_num || !args[2].is_num do return m, fail(p, name, "shift needs (region, dx, dy)")
@@ -1282,4 +1334,59 @@ shift_regions :: proc(st: ^State, dx, dy, w, h: int) {
 		for y in 0 ..< m.h do for x in 0 ..< m.w do if m.bits[y * m.w + x] do raster.set(out, x + dx, y + dy)
 		m = out
 	}
+}
+
+// FROM:TO key pairs separated by commas: l:b,h:B
+parse_remap :: proc(p: ^Parser) -> (pairs: map[doc.Color]doc.Color, err: Maybe(Error)) {
+	pairs = make(map[doc.Color]doc.Color, context.temp_allocator)
+	for {
+		from := resolve_color(p, next(p)) or_return
+		if c := next(p); !is_punct(c, ":") do return pairs, fail(p, c, "remap pairs are FROM:TO keys, e.g. l:b,h:B")
+		to := resolve_color(p, next(p)) or_return
+		pairs[from] = to
+		if !is_punct(peek(p), ",") do return
+		next(p)
+	}
+}
+
+opaque_px :: proc(spr: ^doc.Sprite, c: doc.Color) -> bool {
+	return c != doc.transparent(spr) && !(spr.mode != .Indexed && doc.to_rgba(spr, c)[3] == 0)
+}
+
+// rotate R 90|180|270 (clockwise) and scale R K: move a region's opaque pixels.
+// The region's pixels are cleared first; rotation keeps the bounding box centre,
+// scaling grows from its top-left corner.
+transform_region :: proc(p: ^Parser, head: Token, m: raster.Mask, deg, k: int) -> Maybe(Error) {
+	st := p.st
+	bx, by, bw, bh, any := raster.bbox(m)
+	if !any {
+		empty_region(p, head)
+		return nil
+	}
+	empty := doc.transparent(st.spr)
+	px := make([dynamic]raster.Pixel, context.temp_allocator)
+	src := make([dynamic]raster.Pixel, context.temp_allocator)
+	for y in by ..< by + bh do for x in bx ..< bx + bw {
+		if !raster.get(m, x, y) do continue
+		append(&px, raster.Pixel{x, y, empty})
+		if c := doc.pixel_at(st.spr, st.layer, st.frame, x, y); opaque_px(st.spr, c) do append(&src, raster.Pixel{x, y, c})
+	}
+	nw, nh := bw, bh
+	if deg == 90 || deg == 270 do nw, nh = bh, bw
+	nbx, nby := bx + (bw - nw) / 2, by + (bh - nh) / 2
+	for s in src {
+		lx, ly := s.x - bx, s.y - by
+		if k > 1 {
+			for dy in 0 ..< k do for dx in 0 ..< k do append(&px, raster.Pixel{bx + lx * k + dx, by + ly * k + dy, s.c})
+			continue
+		}
+		tx, ty := lx, ly
+		switch deg {
+		case 90: tx, ty = bh - 1 - ly, lx
+		case 180: tx, ty = bw - 1 - lx, bh - 1 - ly
+		case 270: tx, ty = ly, bw - 1 - lx
+		}
+		append(&px, raster.Pixel{nbx + tx, nby + ty, s.c})
+	}
+	return put(p, head, px[:])
 }

@@ -13,7 +13,7 @@ cheaply, and to never wreck the file. pxl is built around those.
 
 | | **pxl** | Aseprite MCP server ([aseprite-mcp](https://github.com/diivi/aseprite-mcp)) | Image generator |
 |---|---|---|---|
-| Tools the agent loads | **4**, about **5.3 KB** (~1,300 tokens) | 123, about 104 KB (~26,000 tokens) | – |
+| Tools the agent loads | **4**, about **5.9 KB** (~1,500 tokens) | 123, about 104 KB (~26,000 tokens) | – |
 | One call draws | a whole sprite: the 6-frame skeleton below is 177 statements in one script | one shape, or a Lua script you write | a picture |
 | Time | **4 ms** for that whole skeleton, process start included | ~50 ms per shape (Aseprite starts on every call) | not measured |
 | Reads its work back | in the same reply: the frame as a text grid (32x32 is ~1.3 KB, ~1 KB bare) | with a separate call (pixel rows or PNG) | as an image |
@@ -27,7 +27,7 @@ first call (the first took 271 ms).
 - **Whole sprites, not single pixels.** A script draws shapes, regions and pasted grid rows on any
   layer and frame. `def`, `let` and `for` make a 6-frame walk 69 lines (see below); the 4-frame
   potion in `demos/` is 52 lines and saves in under 3 ms.
-- **Cheap on tokens.** The whole tool list, language reference included, is about 1,300 tokens, and
+- **Cheap on tokens.** The whole tool list, language reference included, is about 1,500 tokens, and
   every `eval` reply already contains the result. Text grids are exact (one key per pixel), so the
   agent checks coordinates instead of guessing from an image. It asks for a PNG only when it needs
   one.
@@ -38,8 +38,9 @@ first call (the first took 271 ms).
   in Aseprite. Round trips are tested against Aseprite itself, and layer blending matches
   Aseprite's own export within 2/255 for all 19 blend modes.
 - **Craft built in.** The pixel-art skill (palettes, shading, outlines, animation timing) ships in
-  the binary for every agent, and the checks agents need are one flag away: onion skins, frame
-  strips, per-frame bounds to keep feet on the ground.
+  the binary for every agent. Every `eval` reply also flags what agents can't see in their own
+  output: lone pixels, too many or near-duplicate colours, pixels that shimmer between frames,
+  feet leaving the ground. Onion skins and frame strips are one flag away.
 
 ## Same brief, three agents
 
@@ -60,6 +61,14 @@ The same brief redrawn with v0.2.2, where `def` turns each frame into one line
 ![Skeleton walk redrawn with pxl 0.2.2](demos/skeleton-claude-v022.gif)
 
 ## Install
+
+**Fastest: paste this into your agent** (Claude Code, Codex, Cursor, Gemini CLI...):
+
+```text
+Set up pxl for yourself by following https://github.com/dunkbing/pxl#install: install it, connect it as an MCP server (or use the pxl CLI if that needs a restart), and read its drawing skill with `pxl skill`. Then tell me you're ready to draw.
+```
+
+Or do it yourself:
 
 **Claude Code**: install the plugin; it brings everything (MCP tools, the `pixel-art` skill,
 and the `pxl` binary, downloaded on first use):
@@ -112,6 +121,7 @@ pxl eval <file.aseprite> [script|-] [--new] [--quiet] [--look [look options]]
 pxl look <file.aseprite> [--frame N] [--layer NAME] [--bare] [--crop x,y,w,h]
                                    text grid; --crop prints a paste-ready grid block
 pxl info <file.aseprite> [--bounds]   --bounds: each frame's opaque box
+pxl lint <file.aseprite>                  lone pixels, colour budget, near-duplicates, shimmer, baseline
 pxl png <file.aseprite> <out.png> [--frame N] [--scale N] [--strip | --onion] [--bg RRGGBB]
                                    --strip: all frames in a row; --onion: what moved;
                                    --bg: preview on a background colour

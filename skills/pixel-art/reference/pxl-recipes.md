@@ -197,3 +197,22 @@ fill cloth - shift(figure, -3, -2) p   // shadow from the solid silhouette; scal
 fill rim(cloth, top_left) & cloth r
 ```
 
+
+## Labels, variants and transforms
+
+```pxl
+palette endesga32                    // keys 1..9, a..w; use a few per material
+layer ui
+fill text(2, 2, "LV 3") 1            // 3x5 font, 4 px per character, upper case
+fill outline(text(2, 2, "LV 3")) 9   // a 1 px border keeps small text readable on any background
+remap 1:j everywhere                 // recolour: the same sprite in another scheme
+arrow = poly(2, 12, 6, 14, 2, 16)
+fill arrow 7
+rotate arrow 90                      // 90, 180 or 270, in place around the shape's centre
+gem = rect(12, 12, 2, 2)
+fill gem f
+scale gem 2                          // whole factors only, from the shape's top-left
+```
+
+Rotate and scale only by whole steps: anything else smears pixel art. For a new angle of a
+character, redraw the pose instead.

@@ -8,12 +8,15 @@ Colours are palette KEYS (one char; see the legend of a look) or #rrggbb[aa].
   color k #8ccf63                      bind key k (adds the colour to the palette)
   ramp abcd #2a1a2e #ffe8a0            keys a..d = hue-shifted ramp dark->light
   ramp abcde #c0503a                   ramp around a base colour (middle key)
+  palette sweetie16                    keys 1..9,a.. = a preset: pico8 sweetie16 db16 endesga32 gameboy
+  remap a:b,c:d [everywhere]           recolour this layer+frame (everywhere: all layers, frames)
   layer NAME [blend=multiply] [opacity=0..255] [hidden|visible]   select/create;
                                        "quote names with spaces"; right after sprite, names Layer 1
   frame N [from M] [dur=MS]            select frame; N = count creates one (copy of M)
   NAME = REGION                        name a region (kept for this session)
   fill REGION KEY    erase REGION      paint / clear on the current layer+frame
   flip REGION h|v                      mirror a region in place
+  rotate REGION 90|180|270             rotate clockwise in place;  scale REGION 2..8  enlarge from top-left
   copy REGION DX DY [from=LAYER] [frame=N] [remap=l:b,h:B]   stamp opaque pixels, shifted;
                                        remap swaps keys (near limb -> far limb)
   move DX DY                           shift the current layer's cel in the current frame
@@ -31,6 +34,7 @@ Colours are palette KEYS (one char; see the legend of a look) or #rrggbb[aa].
   for fr in 0..5 ... end               run the block for fr = 0,1..5; let and def last for this script only
 REGION: rect(x,y,w,h[,hollow]) ellipse(x,y,w,h[,hollow]) circle(cx,cy,r[,hollow])
   line(x0,y0,x1,y1,...[,thin]) poly(x,y,x,y,x,y,...) flood(x,y) color(KEY) layer(NAME) all()
+  text(x,y,"HP 3!") (3x5 font, 4 px per char)
   outline(R[,corners|thin]) thin(R) edge(R) side(R,DIR) rim(R,DIR) shift(R,dx,dy) checker(R[,odd])
   bayer(R,0..16) and names; combine left to right with & | - (and, or, minus),
   ~R inverts, ( ) groups. DIR: left right top bottom top_left top_right bottom_left bottom_right.

@@ -137,7 +137,7 @@ jobs:
             binary=pxl.exe
           fi
           odin build src "-target:$TARGET" -o:speed "-out:dist/$binary"
-          for package in ase lang raster view; do
+          for package in ase lang lint raster view; do
             odin test "src/$package" "-target:$TARGET"
           done
           node tests/mcp_smoke.mjs "dist/$binary"

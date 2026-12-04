@@ -296,3 +296,36 @@ dot 1 c`
 		testing.expect_value(t, bare(&spr), "888..\n...8.\n99.8.\n99.8.\n")
 	}
 }
+
+@(test)
+palette_remap_transforms_text :: proc(t: ^testing.T) {
+	arena: vmem.Arena
+	context.allocator = vmem.arena_allocator(&arena)
+	defer vmem.arena_destroy(&arena)
+
+	spr: doc.Sprite
+	st := new_state(&spr)
+	err := run(&st, `
+sprite 8 6
+palette gameboy
+grid 0 0
+  12..
+  3...
+end
+rotate rect(0, 0, 2, 2) 90
+fill text(4, 0, "I") 4
+remap 4:2
+scale rect(0, 4, 1, 1) 2
+`)
+	testing.expectf(t, err == nil, "%v", err)
+	// gameboy binds keys 1..4; rotate turns "12/3." into "31/.2"; the I is drawn in 4 then remapped to 2
+	testing.expect_value(t, bare(&spr), "31..222.\n.2...2..\n.....2..\n.....2..\n....222.\n........\n")
+	testing.expect_value(t, len(spr.palette), 5)
+
+	for src in ([]string{"sprite 4 4\npalette sweetie17\n", "sprite 4 4\nrotate all() 45\n", "sprite 4 4\nfill text(0,0,\"é\") 1\n"}) {
+		s2: doc.Sprite
+		st2 := new_state(&s2)
+		_, failed := run(&st2, src).?
+		testing.expectf(t, failed, "%q should fail", src)
+	}
+}

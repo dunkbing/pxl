@@ -7,6 +7,7 @@ import "core:strings"
 import "ase"
 import "doc"
 import "lang"
+import "lint"
 import "mcp"
 import "raster"
 import "skill"
@@ -28,6 +29,7 @@ USAGE :: `usage:
                                     (--new: start over from a script that begins with
                                     sprite, no .bak; --quiet: one short OK line)
   pxl info <file.aseprite> [--bounds]
+  pxl lint <file.aseprite>          lone pixels, colour budget, near-duplicates, shimmer, baseline
                                     layers, frames, tags, palette keys
                                     (--bounds: each frame's opaque box)
   pxl look <file.aseprite> [--frame N] [--layer NAME] [--bare] [--crop x,y,w,h]
@@ -72,6 +74,10 @@ main :: proc() {
 	switch args[1] {
 	case "eval":
 		eval(args[2], args[3:])
+	case "lint":
+		_, spr := load(args[2])
+		r := lint.report(&spr)
+		fmt.print(r if r != "" else "check: nothing found\n")
 	case "info":
 		_, spr := load(args[2])
 		print_info(&spr, has_flag(args[3:], "--bounds"))
@@ -186,6 +192,7 @@ eval :: proc(path: string, args: []string) {
 		fmt.println()
 	}
 	for w in r.warnings do fmt.println("warning:", w)
+	if !has_flag(args, "--no-check") do fmt.print(lint.report(&spr)) // lone pixels, colour budget, shimmer...
 	if has_flag(args, "--look") do print_look(&spr, args, st.frame)
 }
 

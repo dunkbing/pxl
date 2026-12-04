@@ -14,6 +14,7 @@ import "core:strings"
 import "../ase"
 import "../doc"
 import "../lang"
+import "../lint"
 import "../raster"
 import "../skill"
 import "../view"
@@ -120,7 +121,7 @@ Craft (what makes pixel art look AI-made): 4-16 colours as hue-shifted ramps; on
 
 tools_json :: proc() -> string {
 	return strings.join(strings.split_lines(fmt.tprintf(`[
-{{"name":"eval","description":%s,"inputSchema":{{"type":"object","properties":{{"file":{{"type":"string","description":"path to a .aseprite file (created if missing; the script must then start with sprite)"}},"code":{{"type":"string"}},"look":{{"type":"boolean","description":"reply with the frame as a text grid (default true)"}},"bare":{{"type":"boolean","description":"grid rows only, no rulers or legend: ~30%% fewer tokens; use once you know the keys"}},"new":{{"type":"boolean","description":"start over: replace the file with what the script draws (it must begin with sprite); an error keeps the old file"}}}},"required":["file","code"]}}}},
+{{"name":"eval","description":%s,"inputSchema":{{"type":"object","properties":{{"file":{{"type":"string","description":"path to a .aseprite file (created if missing; the script must then start with sprite)"}},"code":{{"type":"string"}},"look":{{"type":"boolean","description":"reply with the frame as a text grid (default true)"}},"bare":{{"type":"boolean","description":"grid rows only, no rulers or legend: ~30%% fewer tokens; use once you know the keys"}},"new":{{"type":"boolean","description":"start over: replace the file with what the script draws (it must begin with sprite); an error keeps the old file"}},"check":{{"type":"boolean","description":"append checks: lone pixels, colour budget, near-duplicate colours, shimmer between frames, feet off the baseline (default true)"}}}},"required":["file","code"]}}}},
 {{"name":"look","description":"See a sprite. mode grid: text, one key per pixel, with rulers and a legend (cheap, exact). png: an image (scale defaults to fit ~256px). strip: every frame side by side. onion: this frame over the previous (red) and next (green) frames, to check motion.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"mode":{{"type":"string","enum":["grid","png","strip","onion"]}},"crop":{{"type":"string","description":"x,y,w,h: reply with a paste-ready grid X Y ... end block for that rectangle"}},"frame":{{"type":"integer"}},"layer":{{"type":"string"}},"scale":{{"type":"integer"}},"bare":{{"type":"boolean","description":"grid mode: rows only, no rulers or legend (~30%% fewer tokens; rows paste straight into a grid block)"}}}},"required":["file"]}}}},
 {{"name":"tx","description":"Snapshots. undo: revert the last eval. snap: save a named snapshot. restore: go back to one. list: show them.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"op":{{"type":"string","enum":["undo","snap","restore","list"]}},"tag":{{"type":"string"}}}},"required":["file","op"]}}}},
 {{"name":"export","description":"Write game-ready files. .gif: animation. .png: the image, or a horizontal sheet plus an Aseprite-style .json atlas when there are several frames.","inputSchema":{{"type":"object","properties":{{"file":{{"type":"string"}},"out":{{"type":"string"}},"scale":{{"type":"integer"}}}},"required":["file","out"]}}}}
@@ -306,6 +307,7 @@ eval :: proc(s: ^Session, code: string, args: json.Object, note: string) -> (str
 	}
 	strings.write_byte(&b, '\n')
 	for w in r.warnings do fmt.sbprintfln(&b, "warning: %s", w)
+	if check, ok := args["check"].(json.Boolean); !ok || bool(check) do strings.write_string(&b, lint.report(&s.spr))
 	want_look := true
 	if v, ok := args["look"].(json.Boolean); ok do want_look = bool(v)
 	if want_look {
