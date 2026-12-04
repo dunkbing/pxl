@@ -30,7 +30,7 @@ first call (the first took 271 ms).
 - **Cheap on tokens.** The whole tool list, language reference included, is about 1,500 tokens, and
   every `eval` reply already contains the result. Text grids are exact (one key per pixel), so the
   agent checks coordinates instead of guessing from an image. It asks for a PNG only when it needs
-  one.
+  one. Save some tokens for your slop games.
 - **Mistakes cost nothing.** A script either applies completely or not at all. Errors give the
   line, the column and a suggestion (`unknown region 'haed' (did you mean 'head'?)`). Undo and
   snapshots come built in.
