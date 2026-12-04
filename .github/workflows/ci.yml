@@ -136,7 +136,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             binary=pxl.exe
           fi
-          odin build src "-target:$TARGET" -o:speed "-out:dist/$binary"
+          odin build src "-target:$TARGET" -o:size "-out:dist/$binary"   # ~0.8 MB; as fast as -o:speed for sprite-sized work
           for package in ase lang lint raster view; do
             odin test "src/$package" "-target:$TARGET"
           done
